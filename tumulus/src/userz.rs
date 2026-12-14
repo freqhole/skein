@@ -15,9 +15,9 @@ use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
 use thiserror::Error;
 
-use haruspex::identity::PeerProfile;
-use haruspex::sqlite::SqlitePeerDirectory;
-use haruspex::stores::PeerDirectory as _;
+use haruspex::profile::sqlite::SqlitePeerDirectory;
+use haruspex::profile::PeerDirectory as _;
+use haruspex::profile::PeerProfile;
 
 #[derive(Debug, Error)]
 pub enum UserError {

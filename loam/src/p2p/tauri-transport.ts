@@ -246,7 +246,7 @@ export class TauriStreamNode implements MiddenStreamNode {
   /**
    * skein/1 ensure_blob exchange: probe a peer to check if they have a blob.
    * dispatches to rust-side `blob_iroh_probe` which performs the whole
-   * open_bi + write + finish + read_to_end in a single native call. doing the
+   * open_bi + write + finish + read_to_end in a single app call. doing the
    * exchange atomically in rust avoids a multi-IPC-round-trip race when the
    * connection flaps mid-handshake.
    */

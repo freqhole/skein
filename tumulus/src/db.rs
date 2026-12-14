@@ -100,11 +100,13 @@ mod tests {
     async fn in_memory_helper_runs_migrations() {
         let pool = open_in_memory().await;
         // expect every migrated table to be queryable.
-        // table name is interpolated at runtime, so this can't be a query_as!
-        // macro call (the macro requires a literal SQL string).
-        for table in ["blobz", "friend_docz", "docz", "doc_deltaz"] {
-            let q = format!("SELECT COUNT(*) FROM {table}");
-            let (c,): (i64,) = sqlx::query_as(&q)
+        for (table, query) in [
+            ("blobz", "SELECT COUNT(*) FROM blobz"),
+            ("friend_docz", "SELECT COUNT(*) FROM friend_docz"),
+            ("docz", "SELECT COUNT(*) FROM docz"),
+            ("doc_deltaz", "SELECT COUNT(*) FROM doc_deltaz"),
+        ] {
+            let (c,): (i64,) = sqlx::query_as(query)
                 .fetch_one(&pool)
                 .await
                 .unwrap_or_else(|e| panic!("query {table}: {e}"));

@@ -40,12 +40,12 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 anyhow = "1"
 thiserror = "1"
-iroh = "1.1.0"
-iroh-blobs = "0.103.0"
+iroh = { workspace = true }
+iroh-blobs = { workspace = true }
 n0-future = "0.3"
 base64 = "0.22"
 blake3 = "1"
-sqlx = { version = "0.8", features = ["runtime-tokio", "sqlite"] }
+sqlx = { version = "0.9", features = ["runtime-tokio", "sqlite"] }
 toml = "0.8"
 reqwest = { version = "0.12", default-features = false, features = [
     "rustls-tls",
@@ -56,7 +56,7 @@ reqwest = { version = "0.12", default-features = false, features = [
 zip = { version = "2", default-features = false, features = ["deflate"] }
 
 tumulus = { path = "../tumulus" }
-freqhole-reliquary = { package = "reliquary", git = "https://github.com/freqhole/tomb", tag = "v0.3.1" }
+freqhole-reliquary = { package = "reliquary", path = "../../tomb/lib/reliquary/rust" }
 
 # android only: wry's android WebViewClient.handleRequest (and skein's own
 # reqwest clients) build a rustls-backed client, which panics ("no provider
@@ -72,7 +72,7 @@ rustls = { version = "0.23", default-features = false, features = [
 image = { version = "0.25", default-features = false, features = ["png"] }
 # test-utils pulls in reliquary::testing (make_local_storage_node etc.) — only
 # activated for test builds, resolver v2 keeps it out of the release binary.
-freqhole-reliquary = { package = "reliquary", git = "https://github.com/freqhole/tomb", tag = "v0.3.1", features = [
+freqhole-reliquary = { package = "reliquary", path = "../../tomb/lib/reliquary/rust", features = [
     "test-utils",
 ] }
 tempfile = "3"

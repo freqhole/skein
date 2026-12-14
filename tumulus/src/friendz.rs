@@ -17,11 +17,11 @@ use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
 use thiserror::Error;
 
-use haruspex::sqlite::SqliteFriendStore;
-use haruspex::stores::friend_store::{
+use haruspex::friend::sqlite::SqliteFriendStore;
+use haruspex::friend::store::{
     FriendDirection as HxDirection, FriendEdge as HxFriendEdge, FriendStatus as HxFriendStatus,
 };
-use haruspex::stores::FriendStore as _;
+use haruspex::friend::FriendStore as _;
 
 #[derive(Debug, Error)]
 pub enum FriendError {

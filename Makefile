@@ -104,6 +104,9 @@ deps-local: ## switch loam + cargo haruspex/reliquary deps to local sibling repo
 # published npm versions, and tumulus/tauri's cargo deps on haruspex +
 # reliquary to the tagged git dependency on tomb - the default for ci and
 # normal builds.
+# the current tag predates the haruspex feature paths and matching SQLx /
+# iroh-blobs versions. update the tag after a compatible tomb release before
+# using published mode with these callers.
 deps-pub: ## switch loam + cargo haruspex/reliquary deps to published npm/git-tag versions
 	cd loam && npm run deps:npm
 	node scripts/toggle-cargo-deps.mjs git

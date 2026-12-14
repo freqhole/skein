@@ -11,8 +11,8 @@
 //! for real business logic: friend requests, acl changes, gossip, canvas
 //! knocks, and blob inventory.
 
+use haruspex::acl::Role;
 use haruspex::protocol::{CoreMessage, FriendzEvent, FriendzMessage};
-use haruspex::stores::Role;
 
 use super::wire;
 use super::HubPeerService;

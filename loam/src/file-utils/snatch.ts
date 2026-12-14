@@ -591,7 +591,7 @@ async function snatchFromBrowserPeerUnqueued(
       // abort parameter, but rust already exposes `blob_iroh_download_cancel`
       // (via `cancel_native_download`, the same IPC pauseSnatchDownload()
       // uses) — flag it the moment the merged signal aborts instead of
-      // waiting for the native call to resolve on its own. mirrors
+      // waiting for the app call to resolve on its own. mirrors
       // upload.ts's onAbort/blob_insert_cancel wiring.
       let onAbort: (() => void) | null = null;
       if (options?.signal && typeof node.cancel_native_download === "function") {
