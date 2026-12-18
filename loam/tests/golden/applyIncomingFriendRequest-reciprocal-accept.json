@@ -1,0 +1,93 @@
+{
+  "event": {
+    "fromNodeId": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "msg": {
+      "fromUsername": "alice"
+    },
+    "relayedBy": ""
+  },
+  "fn": "applyIncomingFriendRequest",
+  "messagesOut": [
+    {
+      "peerNodeId": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "type": "friend-accept"
+    }
+  ],
+  "nowIso": "2026-01-02T03:04:05.000Z",
+  "stateIn": {
+    "friendRequestsFrom": "everyone",
+    "friends": [],
+    "groups": [],
+    "outboundRequests": [
+      {
+        "sentAt": "2026-01-02T03:04:05.000Z",
+        "status": "pending",
+        "toNodeId": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "toUsername": "alice"
+      }
+    ],
+    "pendingRequests": [],
+    "profile": {
+      "accentColor": 1193046,
+      "avatarDataUrl": "",
+      "bio": "local bio",
+      "nodeId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "username": "local"
+    },
+    "profileVisibility": "friends",
+    "shareGroups": []
+  },
+  "stateOut": {
+    "friendRequestsFrom": "everyone",
+    "friends": [
+      {
+        "alias": "",
+        "createdAt": "2026-01-02T03:04:05.000Z",
+        "group": "default",
+        "id": "fixed-id",
+        "isHub": false,
+        "nodeIds": [
+          {
+            "addedAt": "2026-01-02T03:04:05.000Z",
+            "avatarDataUrl": "",
+            "bio": "",
+            "lastSeenAt": "2026-01-02T03:04:05.000Z",
+            "nodeId": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "username": "alice"
+          }
+        ],
+        "username": "alice"
+      }
+    ],
+    "groups": [],
+    "outboundRequests": [
+      {
+        "sentAt": "2026-01-02T03:04:05.000Z",
+        "status": "accepted",
+        "toNodeId": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "toUsername": "alice"
+      }
+    ],
+    "pendingRequests": [
+      {
+        "expiresAt": "2026-03-03T03:04:05.000Z",
+        "fromAvatarDataUrl": "",
+        "fromBio": "",
+        "fromNodeId": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "fromUsername": "alice",
+        "receivedAt": "2026-01-02T03:04:05.000Z",
+        "relayedBy": "",
+        "status": "accepted"
+      }
+    ],
+    "profile": {
+      "accentColor": 1193046,
+      "avatarDataUrl": "",
+      "bio": "local bio",
+      "nodeId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "username": "local"
+    },
+    "profileVisibility": "friends",
+    "shareGroups": []
+  }
+}

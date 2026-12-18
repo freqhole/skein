@@ -229,7 +229,8 @@ impl ProtocolHandler for IrohRepo {
 #[cfg(test)]
 mod tests {
     use crate::hub_repo::HubRepo;
-    use crate::{db, friendz, friendz::FriendStatus, userz};
+    use crate::{db, friendz, userz};
+    use haruspex::friend::FriendStatus;
 
     /// seed a fresh in-memory friendz store with one peer in each relevant
     /// status. these tests exercise the exact check `IrohRepo::accept`

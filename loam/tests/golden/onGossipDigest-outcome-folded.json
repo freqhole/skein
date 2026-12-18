@@ -1,0 +1,138 @@
+{
+  "event": {
+    "fromNodeId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "message": {
+      "canvasUpdates": [],
+      "friendRequestOutcomes": [
+        {
+          "expiresAt": "2026-03-03T03:04:05.000Z",
+          "fromNodeId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "outcome": "accepted",
+          "resolvedAt": "2026-01-02T03:04:05.000Z",
+          "resolverAccentColor": 11259375,
+          "resolverAvatarDataUrl": "data:carol",
+          "resolverBio": "hello",
+          "resolverNodeId": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "resolverUsername": "carol"
+        }
+      ],
+      "pendingFriendRequests": [],
+      "pendingInvites": [],
+      "pendingKnocks": [],
+      "profiles": []
+    },
+    "onlinePeers": [
+      "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    ]
+  },
+  "fn": "onGossipDigest",
+  "messagesOut": [],
+  "nowIso": "2026-01-02T03:04:05.000Z",
+  "stateIn": {
+    "friendRequestsFrom": "everyone",
+    "friends": [
+      {
+        "alias": "",
+        "createdAt": "2026-01-02T03:04:05.000Z",
+        "group": "default",
+        "id": "friend-bbbb",
+        "isHub": false,
+        "nodeIds": [
+          {
+            "addedAt": "2026-01-02T03:04:05.000Z",
+            "avatarDataUrl": "",
+            "bio": "",
+            "lastSeenAt": "2026-01-02T03:04:05.000Z",
+            "nodeId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "username": "peer"
+          }
+        ],
+        "username": "peer"
+      }
+    ],
+    "groups": [],
+    "outboundRequests": [
+      {
+        "sentAt": "2026-01-02T03:04:05.000Z",
+        "status": "pending",
+        "toNodeId": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "toUsername": ""
+      }
+    ],
+    "pendingRequests": [],
+    "profile": {
+      "accentColor": 1193046,
+      "avatarDataUrl": "",
+      "bio": "local bio",
+      "nodeId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "username": "local"
+    },
+    "profileVisibility": "friends",
+    "shareGroups": []
+  },
+  "stateOut": {
+    "friendRequestsFrom": "everyone",
+    "friends": [
+      {
+        "alias": "",
+        "createdAt": "2026-01-02T03:04:05.000Z",
+        "group": "default",
+        "id": "friend-bbbb",
+        "isHub": false,
+        "nodeIds": [
+          {
+            "addedAt": "2026-01-02T03:04:05.000Z",
+            "avatarDataUrl": "",
+            "bio": "",
+            "lastSeenAt": "2026-01-02T03:04:05.000Z",
+            "nodeId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "username": "peer"
+          }
+        ],
+        "username": "peer"
+      },
+      {
+        "alias": "",
+        "createdAt": "2026-01-02T03:04:05.000Z",
+        "group": "",
+        "id": "fixed-id",
+        "isHub": false,
+        "nodeIds": [
+          {
+            "addedAt": "2026-01-02T03:04:05.000Z",
+            "avatarDataUrl": "data:carol",
+            "bio": "hello",
+            "lastSeenAt": "",
+            "nodeId": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "profileDocId": "",
+            "profileUpdatedAt": "",
+            "username": "carol"
+          }
+        ],
+        "username": "carol"
+      }
+    ],
+    "groups": [],
+    "outboundRequests": [
+      {
+        "sentAt": "2026-01-02T03:04:05.000Z",
+        "status": "accepted",
+        "toAccentColor": 11259375,
+        "toAvatarDataUrl": "data:carol",
+        "toBio": "hello",
+        "toNodeId": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "toUsername": "carol"
+      }
+    ],
+    "pendingRequests": [],
+    "profile": {
+      "accentColor": 1193046,
+      "avatarDataUrl": "",
+      "bio": "local bio",
+      "nodeId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "username": "local"
+    },
+    "profileVisibility": "friends",
+    "shareGroups": []
+  }
+}

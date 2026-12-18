@@ -38,6 +38,7 @@ const files = {
         { prefix: `haruspex = { `, localPath: "../../tomb/lib/haruspex/rust" },
     ],
     "tauri/Cargo.toml": [
+        { prefix: `haruspex = { `, localPath: "../../tomb/lib/haruspex/rust" },
         {
             prefix: `freqhole-reliquary = { package = "reliquary", `,
             localPath: "../../tomb/lib/reliquary/rust",

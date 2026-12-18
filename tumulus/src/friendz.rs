@@ -18,10 +18,9 @@ use sqlx::SqlitePool;
 use thiserror::Error;
 
 use haruspex::friend::sqlite::SqliteFriendStore;
-use haruspex::friend::store::{
-    FriendDirection as HxDirection, FriendEdge as HxFriendEdge, FriendStatus as HxFriendStatus,
+use haruspex::friend::{
+    FriendDirection, FriendEdge as HxFriendEdge, FriendStatus, FriendStore as _,
 };
-use haruspex::friend::FriendStore as _;
 
 #[derive(Debug, Error)]
 pub enum FriendError {
@@ -35,105 +34,11 @@ pub enum FriendError {
     UnknownStatus(String),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum FriendStatus {
-    /// peer is pre-approved by the operator (e.g. via `reliquary friend allow`).
-    /// inbound `FriendRequest` from an `Allowed` peer auto-promotes to
-    /// `Accepted` and triggers a `FriendAccept` reply.
-    Allowed,
-    /// inbound `FriendRequest` recorded but not yet acted on. operator must
-    /// promote with `reliquary friend allow` (or its equivalent ipc) for the
-    /// hub to send `FriendAccept`.
-    Pending,
-    /// mutual friendship established.
-    Accepted,
-    /// peer is denied — drop their requests on the floor.
-    Blocked,
-}
-
-impl FriendStatus {
-    pub fn as_str(&self) -> &'static str {
-        match self {
-            Self::Allowed => "allowed",
-            Self::Pending => "pending",
-            Self::Accepted => "accepted",
-            Self::Blocked => "blocked",
-        }
-    }
-
-    pub fn parse(s: &str) -> Result<Self, FriendError> {
-        match s {
-            "allowed" => Ok(Self::Allowed),
-            "pending" => Ok(Self::Pending),
-            "accepted" => Ok(Self::Accepted),
-            "blocked" => Ok(Self::Blocked),
-            other => Err(FriendError::UnknownStatus(other.to_string())),
-        }
-    }
-
-    fn to_haruspex(self) -> HxFriendStatus {
-        match self {
-            Self::Allowed => HxFriendStatus::Allowed,
-            Self::Pending => HxFriendStatus::Pending,
-            Self::Accepted => HxFriendStatus::Accepted,
-            Self::Blocked => HxFriendStatus::Blocked,
-        }
-    }
-
-    fn from_haruspex(status: HxFriendStatus) -> Self {
-        match status {
-            HxFriendStatus::Allowed => Self::Allowed,
-            HxFriendStatus::Pending => Self::Pending,
-            HxFriendStatus::Accepted => Self::Accepted,
-            HxFriendStatus::Blocked => Self::Blocked,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Direction {
-    Inbound,
-    Outbound,
-}
-
-impl Direction {
-    pub fn as_str(&self) -> &'static str {
-        match self {
-            Self::Inbound => "inbound",
-            Self::Outbound => "outbound",
-        }
-    }
-
-    pub fn parse(s: &str) -> Option<Self> {
-        match s {
-            "inbound" => Some(Self::Inbound),
-            "outbound" => Some(Self::Outbound),
-            _ => None,
-        }
-    }
-
-    fn to_haruspex(self) -> HxDirection {
-        match self {
-            Self::Inbound => HxDirection::Inbound,
-            Self::Outbound => HxDirection::Outbound,
-        }
-    }
-
-    fn from_haruspex(direction: HxDirection) -> Self {
-        match direction {
-            HxDirection::Inbound => Self::Inbound,
-            HxDirection::Outbound => Self::Outbound,
-        }
-    }
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Friend {
     pub friend_node_id: String,
     pub status: FriendStatus,
-    pub direction: Option<Direction>,
+    pub direction: Option<FriendDirection>,
     pub alias: Option<String>,
     pub group_name: Option<String>,
     pub narthex_doc_id: Option<String>,
@@ -145,8 +50,8 @@ impl Friend {
     fn from_edge(edge: HxFriendEdge, narthex_doc_id: Option<String>) -> Self {
         Self {
             friend_node_id: edge.node_id,
-            status: FriendStatus::from_haruspex(edge.status),
-            direction: Some(Direction::from_haruspex(edge.direction)),
+            status: edge.status,
+            direction: Some(edge.direction),
             alias: edge.alias,
             group_name: edge.group_name,
             narthex_doc_id,
@@ -197,7 +102,7 @@ impl Store {
         &self,
         friend_node_id: &str,
         status: FriendStatus,
-        direction: Option<Direction>,
+        direction: Option<FriendDirection>,
         alias: Option<&str>,
         group_name: Option<&str>,
         narthex_doc_id: Option<&str>,
@@ -207,11 +112,10 @@ impl Store {
 
         let edge = HxFriendEdge {
             node_id: friend_node_id.to_string(),
-            status: status.to_haruspex(),
+            status,
             direction: direction
-                .map(Direction::to_haruspex)
                 .or_else(|| existing.as_ref().map(|e| e.direction))
-                .unwrap_or(HxDirection::Inbound),
+                .unwrap_or(FriendDirection::Inbound),
             alias: alias
                 .map(str::to_string)
                 .or_else(|| existing.as_ref().and_then(|e| e.alias.clone())),
@@ -241,7 +145,7 @@ impl Store {
     }
 
     pub async fn list(&self, only_accepted: bool) -> Result<Vec<Friend>, FriendError> {
-        let status = only_accepted.then_some(HxFriendStatus::Accepted);
+        let status = only_accepted.then_some(FriendStatus::Accepted);
         let edges = self.edges().list_edges(status).await?;
         let mut friends = self.attach_doc_ids(edges).await?;
         friends.sort_by_key(|f| f.created_at);
@@ -252,12 +156,9 @@ impl Store {
     /// pass None to get pending rows of either direction.
     pub async fn list_pending(
         &self,
-        direction: Option<Direction>,
+        direction: Option<FriendDirection>,
     ) -> Result<Vec<Friend>, FriendError> {
-        let edges = self
-            .edges()
-            .list_edges(Some(HxFriendStatus::Pending))
-            .await?;
+        let edges = self.edges().list_edges(Some(FriendStatus::Pending)).await?;
         let mut friends = self.attach_doc_ids(edges).await?;
         if let Some(direction) = direction {
             friends.retain(|f| f.direction == Some(direction));
@@ -372,12 +273,9 @@ mod tests {
             FriendStatus::Accepted,
             FriendStatus::Blocked,
         ] {
-            assert_eq!(FriendStatus::parse(s.as_str()).unwrap(), s);
+            assert_eq!(FriendStatus::parse(s.as_str()), Some(s));
         }
-        assert!(matches!(
-            FriendStatus::parse("garbage"),
-            Err(FriendError::UnknownStatus(_))
-        ));
+        assert_eq!(FriendStatus::parse("garbage"), None);
     }
 
     #[tokio::test]

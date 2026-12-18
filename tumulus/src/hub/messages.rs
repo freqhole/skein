@@ -12,10 +12,52 @@
 //! knocks, and blob inventory.
 
 use haruspex::acl::Role;
+use haruspex::friend::{FriendDirection, FriendStatus};
 use haruspex::protocol::{CoreMessage, FriendzEvent, FriendzMessage};
 
 use super::wire;
 use super::HubPeerService;
+
+#[cfg(test)]
+pub(crate) mod test_support {
+    use super::HubPeerService;
+    use crate::hub_repo::HubDocStorage;
+    use crate::service::ServiceConfig;
+
+    pub(crate) async fn make_hub(
+        canvas_doc: Option<(&str, Vec<u8>)>,
+    ) -> (HubPeerService, tempfile::TempDir) {
+        let data_dir = tempfile::tempdir().expect("hub data dir");
+        if let Some((canvas_doc_id, bytes)) = canvas_doc {
+            let storage = HubDocStorage::new(&data_dir.path().join("skein-docs.db"))
+                .await
+                .expect("hub doc storage");
+            storage.save_doc(canvas_doc_id, &bytes).await;
+            storage.save_canvas_id(canvas_doc_id).await;
+        }
+
+        let endpoint = iroh::Endpoint::builder(iroh::endpoint::presets::Minimal)
+            .relay_mode(iroh::RelayMode::Disabled)
+            .bind()
+            .await
+            .expect("bind test endpoint");
+        let pool = crate::db::open_in_memory().await;
+        let service = crate::service::start_hub(
+            endpoint,
+            pool,
+            ServiceConfig {
+                data_dir: data_dir.path().to_path_buf(),
+                username: "test-hub".to_string(),
+                bio: String::new(),
+                avatar_path: None,
+            },
+        )
+        .await
+        .expect("start test hub");
+
+        (service, data_dir)
+    }
+}
 
 impl HubPeerService {
     /// handle a single friendz event.
@@ -66,6 +108,7 @@ impl HubPeerService {
                     self.maybe_send_proactive_friend_request(&node_id).await;
                 }
             }
+
             FriendzEvent::PeerOffline { node_id } => {
                 tracing::info!(peer = %node_id, "peer went offline");
                 // drop the peer's fallback blob-availability entries so the
@@ -213,7 +256,6 @@ impl HubPeerService {
                     );
                 }
 
-                use crate::friendz::FriendStatus;
                 let existing = self.friendz_store.get(from_node_id).await.ok().flatten();
                 let pre_approved = matches!(
                     existing.as_ref().map(|f| f.status),
@@ -372,7 +414,6 @@ impl HubPeerService {
                     "received friend-accept"
                 );
 
-                use crate::friendz::FriendStatus;
                 let existing = self.friendz_store.get(from_node_id).await.ok().flatten();
                 let honor = matches!(
                     existing.as_ref().map(|f| f.status),
@@ -714,8 +755,6 @@ impl HubPeerService {
     /// rationale (canvas + blob access itself doesn't wait on this;
     /// see `blob_acl.rs`'s `for_hub` gate).
     pub(crate) async fn maybe_send_proactive_friend_request(&self, node_id: &str) {
-        use crate::friendz::{Direction, FriendStatus};
-
         match self.friendz_store.get(node_id).await {
             Ok(Some(existing)) => {
                 tracing::debug!(
@@ -774,7 +813,7 @@ impl HubPeerService {
                     .upsert_full(
                         node_id,
                         FriendStatus::Pending,
-                        Some(Direction::Outbound),
+                        Some(FriendDirection::Outbound),
                         None,
                         None,
                         None,
@@ -871,4 +910,70 @@ impl HubPeerService {
 /// fields than the derived `Debug`.
 fn role_str(role: Role) -> &'static str {
     role.as_str()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::friendz::Store;
+
+    fn request(node_id: &str) -> CoreMessage {
+        CoreMessage::FriendRequest {
+            v: 1,
+            from_node_id: node_id.to_string(),
+            from_username: format!("user-{node_id}"),
+            bio: None,
+            avatar_data_url: None,
+            accent_color: None,
+            is_hub: None,
+        }
+    }
+
+    fn canvas_vouch(node_id: &str) -> Vec<u8> {
+        let mut doc = automerge::Automerge::new();
+        doc.transact::<_, _, automerge::AutomergeError>(|tx| {
+            use automerge::transaction::Transactable;
+            let acl = tx.put_object(automerge::ROOT, "acl", automerge::ObjType::Map)?;
+            let entry = tx.put_object(&acl, node_id, automerge::ObjType::Map)?;
+            tx.put(&entry, "role", "member")?;
+            Ok(())
+        })
+        .expect("seed canvas ACL");
+        doc.save()
+    }
+
+    async fn assert_status(store: &Store, node_id: &str, expected: FriendStatus) {
+        let friend = store
+            .get(node_id)
+            .await
+            .expect("read friend")
+            .expect("friend row exists");
+        assert_eq!(friend.status, expected, "friend status for {node_id}");
+    }
+
+    #[tokio::test]
+    async fn incoming_friend_requests_auto_accept_preapproved_and_canvas_vouched_peers() {
+        let (hub, _data_dir) =
+            test_support::make_hub(Some(("canvas-1", canvas_vouch("canvas-vouched")))).await;
+
+        hub.friendz_store
+            .upsert("allowed-peer", FriendStatus::Allowed, None)
+            .await
+            .expect("seed allowed peer");
+        hub.friendz_store
+            .upsert("accepted-peer", FriendStatus::Accepted, None)
+            .await
+            .expect("seed accepted peer");
+
+        for node_id in ["allowed-peer", "accepted-peer", "canvas-vouched"] {
+            hub.handle_core_message(node_id, request(node_id)).await;
+            assert_status(&hub.friendz_store, node_id, FriendStatus::Accepted).await;
+        }
+
+        hub.handle_core_message("stranger-peer", request("stranger-peer"))
+            .await;
+        assert_status(&hub.friendz_store, "stranger-peer", FriendStatus::Pending).await;
+
+        hub.shutdown().await;
+    }
 }

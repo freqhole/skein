@@ -2,7 +2,7 @@
 //! remotely, over the `iroh/skein-hub-admin/1` protocol (see
 //! `protocol::hub_admin`).
 //!
-//! this is a deliberately separate concept from `friendz::FriendStatus`:
+//! this is a deliberately separate concept from `haruspex::friend::FriendStatus`:
 //! being an admin says nothing about being a friend (an admin doesn't need
 //! a canvas-sharing relationship with the hub to manage its allow-list), and
 //! being a friend says nothing about being an admin (most friends should
@@ -117,6 +117,7 @@ fn now_secs() -> i64 {
 mod tests {
     use super::*;
     use crate::db;
+    use haruspex::friend::FriendStatus;
 
     #[tokio::test]
     async fn allow_inserts_then_is_idempotent() {
@@ -217,7 +218,7 @@ mod tests {
         users.touch("both-roles").await.unwrap();
         admin_store.allow("both-roles").await.unwrap();
         friend_store
-            .upsert("both-roles", crate::friendz::FriendStatus::Accepted, None)
+            .upsert("both-roles", FriendStatus::Accepted, None)
             .await
             .unwrap();
 

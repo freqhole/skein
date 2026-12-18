@@ -33,6 +33,7 @@
 
 use std::sync::Arc;
 
+use haruspex::friend::FriendStatus;
 use iroh::endpoint::Connection;
 use iroh::protocol::{AcceptError, ProtocolHandler};
 use serde::{Deserialize, Serialize};
@@ -543,11 +544,11 @@ async fn handle_request(
             };
             if matches!(
                 existing.as_ref().map(|f| f.status),
-                Some(friendz::FriendStatus::Accepted)
+                Some(FriendStatus::Accepted)
             ) {
                 return AdminResponse::Allowed {
                     node_id: node_id.to_string(),
-                    status: friendz::FriendStatus::Accepted.as_str().to_string(),
+                    status: FriendStatus::Accepted.as_str().to_string(),
                 };
             }
 
@@ -560,7 +561,7 @@ async fn handle_request(
             match handler
                 .inner
                 .friendz
-                .upsert(node_id, friendz::FriendStatus::Allowed, None)
+                .upsert(node_id, FriendStatus::Allowed, None)
                 .await
             {
                 Ok(friend) => AdminResponse::Allowed {
@@ -591,7 +592,20 @@ async fn handle_request(
                                     avatar_data_url,
                                 )
                             }
-                            _ => (String::new(), String::new(), String::new()),
+                            Ok(None) => (String::new(), String::new(), String::new()),
+                            Err(error) => {
+                                tracing::warn!(
+                                    peer = %f.friend_node_id,
+                                    %error,
+                                    "hub admin: failed to load peer profile"
+                                );
+                                return AdminResponse::Error {
+                                    message: format!(
+                                        "userz lookup failed for {}: {error}",
+                                        f.friend_node_id
+                                    ),
+                                };
+                            }
                         };
                     let is_admin = handler.inner.adminz.is_admin(&f.friend_node_id).await;
                     summaries.push(FriendSummary {
@@ -644,7 +658,7 @@ async fn handle_request(
             match handler
                 .inner
                 .friendz
-                .upsert(node_id, friendz::FriendStatus::Blocked, None)
+                .upsert(node_id, FriendStatus::Blocked, None)
                 .await
             {
                 Ok(_) => AdminResponse::Blocked {
@@ -1714,6 +1728,34 @@ mod tests {
     use crate::db;
     use freqhole_reliquary::blobz::SqliteBlobStore;
 
+    #[test]
+    fn admin_friend_serialization_is_byte_identical() {
+        let allowed = AdminResponse::Allowed {
+            node_id: "peer-node".to_string(),
+            status: FriendStatus::Allowed.as_str().to_string(),
+        };
+        assert_eq!(
+            serde_json::to_string(&allowed).unwrap(),
+            r#"{"Allowed":{"node_id":"peer-node","status":"allowed"}}"#
+        );
+
+        let listed = AdminResponse::List {
+            friends: vec![FriendSummary {
+                node_id: "peer-node".to_string(),
+                status: FriendStatus::Accepted.as_str().to_string(),
+                updated_at: 123,
+                username: "peer".to_string(),
+                bio: "hello".to_string(),
+                avatar_data_url: "data:image/png;base64,AAAA".to_string(),
+                is_admin: false,
+            }],
+        };
+        assert_eq!(
+            serde_json::to_string(&listed).unwrap(),
+            r#"{"List":{"friends":[{"node_id":"peer-node","status":"accepted","updated_at":123,"username":"peer","bio":"hello","avatar_data_url":"data:image/png;base64,AAAA","is_admin":false}]}}"#
+        );
+    }
+
     /// the returned `TempDir` backs `HubRepo`'s sqlite file and must be kept
     /// alive by the caller for as long as the returned handler/hub_repo are
     /// used (dropping it deletes the backing file out from under the pool).
@@ -1873,6 +1915,61 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn friend_list_reports_malformed_profile_without_changing_missing_profile_behavior() {
+        let pool = db::open_in_memory().await;
+        let haruspex_pool = haruspex::testing::open_in_memory().await;
+        let adminz_store = adminz::Store::new(pool.clone());
+        let friendz_store = friendz::Store::new(haruspex_pool.clone(), pool.clone());
+        let userz_dir = userz::Directory::new(haruspex_pool.clone());
+        let blobz_store = Arc::new(SqliteBlobStore::new(pool, std::path::Path::new(".")));
+        let hub_repo = HubRepo::new("hub-node".to_string(), std::path::Path::new(":memory:"))
+            .await
+            .unwrap();
+        let handler = HubAdminHandler::new(
+            adminz_store.clone(),
+            friendz_store.clone(),
+            userz_dir.clone(),
+            blobz_store,
+            ".".into(),
+            hub_repo,
+            "hub-node".to_string(),
+            Arc::new(tokio::sync::Mutex::new(std::collections::HashSet::new())),
+            default_test_hub_profile(),
+            Arc::new(tokio::sync::Notify::new()),
+            TransferRegistry::new(),
+        );
+        adminz_store.allow("admin").await.unwrap();
+        friendz_store
+            .upsert("peer", FriendStatus::Allowed, None)
+            .await
+            .unwrap();
+
+        match handle_request(&handler, "admin", AdminRequest::List).await {
+            AdminResponse::List { friends } => {
+                assert_eq!(friends.len(), 1);
+                assert_eq!(friends[0].username, "");
+            }
+            other => panic!("expected List, got {other:?}"),
+        }
+
+        userz_dir
+            .upsert_profile("peer", Some("alice"), None, None)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE peerz SET accent_color = 'invalid' WHERE node_id = 'peer'")
+            .execute(&haruspex_pool)
+            .await
+            .unwrap();
+        match handle_request(&handler, "admin", AdminRequest::List).await {
+            AdminResponse::Error { message } => {
+                assert!(message.contains("userz lookup failed for peer"));
+                assert!(message.contains("invalid persisted accent color"));
+            }
+            other => panic!("expected Error, got {other:?}"),
+        }
+    }
+
     /// proves the cancellation wiring added alongside this handler's
     /// `hub_repo` field: a `Remove` request doesn't just delete the
     /// `friendz` row, it also cancels that peer's already-accepted
@@ -1891,7 +1988,7 @@ mod tests {
         adminz_store.allow(admin_node).await.unwrap();
         userz_dir.touch(target_peer).await.unwrap();
         friendz_store
-            .upsert(target_peer, friendz::FriendStatus::Accepted, None)
+            .upsert(target_peer, FriendStatus::Accepted, None)
             .await
             .unwrap();
 
@@ -1941,7 +2038,7 @@ mod tests {
         // needs a userz row first to satisfy the friendz FK.
         userz_dir.touch("already-accepted").await.unwrap();
         friendz_store
-            .upsert("already-accepted", friendz::FriendStatus::Accepted, None)
+            .upsert("already-accepted", FriendStatus::Accepted, None)
             .await
             .unwrap();
 
@@ -1987,7 +2084,7 @@ mod tests {
         // confirm a rejected Remove doesn't touch it either.
         userz_dir.touch("existing-friend").await.unwrap();
         friendz_store
-            .upsert("existing-friend", friendz::FriendStatus::Accepted, None)
+            .upsert("existing-friend", FriendStatus::Accepted, None)
             .await
             .unwrap();
 
@@ -2026,7 +2123,7 @@ mod tests {
         adminz_store.allow(admin_node).await.unwrap();
         userz_dir.touch(admin_node).await.unwrap();
         friendz_store
-            .upsert(admin_node, friendz::FriendStatus::Accepted, None)
+            .upsert(admin_node, FriendStatus::Accepted, None)
             .await
             .unwrap();
 
@@ -2112,7 +2209,7 @@ mod tests {
         adminz_store.allow(admin_node).await.unwrap();
         userz_dir.touch("target-peer").await.unwrap();
         friendz_store
-            .upsert("target-peer", friendz::FriendStatus::Accepted, None)
+            .upsert("target-peer", FriendStatus::Accepted, None)
             .await
             .unwrap();
 
@@ -2133,7 +2230,7 @@ mod tests {
                 .unwrap()
                 .unwrap()
                 .status,
-            friendz::FriendStatus::Blocked
+            FriendStatus::Blocked
         );
 
         // "unblock" is just Allow again — no separate Unblock variant.
@@ -2171,7 +2268,7 @@ mod tests {
 
         userz_dir.touch("target-peer").await.unwrap();
         friendz_store
-            .upsert("target-peer", friendz::FriendStatus::Accepted, None)
+            .upsert("target-peer", FriendStatus::Accepted, None)
             .await
             .unwrap();
         let stranger = "stranger-node";
@@ -2291,7 +2388,7 @@ mod tests {
             .await
             .unwrap();
         friendz_store
-            .upsert("alice", friendz::FriendStatus::Accepted, None)
+            .upsert("alice", FriendStatus::Accepted, None)
             .await
             .unwrap();
         adminz_store.allow("alice").await.unwrap();
@@ -2300,7 +2397,7 @@ mod tests {
         // with empty strings, not error.
         userz_dir.touch("bob").await.unwrap();
         friendz_store
-            .upsert("bob", friendz::FriendStatus::Accepted, None)
+            .upsert("bob", FriendStatus::Accepted, None)
             .await
             .unwrap();
 

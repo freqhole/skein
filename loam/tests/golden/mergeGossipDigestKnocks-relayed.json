@@ -1,0 +1,108 @@
+{
+  "event": {
+    "fromNodeId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "message": {
+      "pendingKnocks": [
+        {
+          "canvasDocId": "canvas-1",
+          "knockedAt": "2026-01-02T03:04:05.000Z",
+          "knockId": "knock-1",
+          "message": "please let me in",
+          "requesterNodeId": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "requesterUsername": "alice"
+        }
+      ]
+    }
+  },
+  "fn": "mergeGossipDigestKnocks",
+  "messagesOut": [
+    {
+      "args": [
+        "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "alice",
+        "please let me in",
+        "knock-1"
+      ],
+      "type": "record-knock"
+    },
+    {
+      "info": {
+        "canvasDocId": "canvas-1",
+        "relayedBy": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "requesterNodeId": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "type": "knock-relayed"
+    }
+  ],
+  "nowIso": "2026-01-02T03:04:05.000Z",
+  "stateIn": {
+    "friendRequestsFrom": "everyone",
+    "friends": [
+      {
+        "alias": "",
+        "createdAt": "2026-01-02T03:04:05.000Z",
+        "group": "default",
+        "id": "friend-dddd",
+        "isHub": false,
+        "nodeIds": [
+          {
+            "addedAt": "2026-01-02T03:04:05.000Z",
+            "avatarDataUrl": "",
+            "bio": "",
+            "lastSeenAt": "2026-01-02T03:04:05.000Z",
+            "nodeId": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "username": "peer"
+          }
+        ],
+        "username": "peer"
+      }
+    ],
+    "groups": [],
+    "outboundRequests": [],
+    "pendingRequests": [],
+    "profile": {
+      "accentColor": 1193046,
+      "avatarDataUrl": "",
+      "bio": "local bio",
+      "nodeId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "username": "local"
+    },
+    "profileVisibility": "friends",
+    "shareGroups": []
+  },
+  "stateOut": {
+    "friendRequestsFrom": "everyone",
+    "friends": [
+      {
+        "alias": "",
+        "createdAt": "2026-01-02T03:04:05.000Z",
+        "group": "default",
+        "id": "friend-dddd",
+        "isHub": false,
+        "nodeIds": [
+          {
+            "addedAt": "2026-01-02T03:04:05.000Z",
+            "avatarDataUrl": "",
+            "bio": "",
+            "lastSeenAt": "2026-01-02T03:04:05.000Z",
+            "nodeId": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "username": "peer"
+          }
+        ],
+        "username": "peer"
+      }
+    ],
+    "groups": [],
+    "outboundRequests": [],
+    "pendingRequests": [],
+    "profile": {
+      "accentColor": 1193046,
+      "avatarDataUrl": "",
+      "bio": "local bio",
+      "nodeId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "username": "local"
+    },
+    "profileVisibility": "friends",
+    "shareGroups": []
+  }
+}

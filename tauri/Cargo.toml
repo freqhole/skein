@@ -56,6 +56,7 @@ reqwest = { version = "0.12", default-features = false, features = [
 zip = { version = "2", default-features = false, features = ["deflate"] }
 
 tumulus = { path = "../tumulus" }
+haruspex = { path = "../../tomb/lib/haruspex/rust", features = ["iroh"] }
 freqhole-reliquary = { package = "reliquary", path = "../../tomb/lib/reliquary/rust" }
 
 # android only: wry's android WebViewClient.handleRequest (and skein's own

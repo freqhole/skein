@@ -1,0 +1,92 @@
+{
+  "event": {
+    "canvasDocId": "canvas-1",
+    "localNodeId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "requesterNodeId": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "requesterUsername": "alice",
+    "role": "member"
+  },
+  "fn": "approveKnock",
+  "messagesOut": [
+    {
+      "nodeId": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "role": "member",
+      "type": "set-role"
+    },
+    {
+      "byNodeId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "decision": "approve",
+      "nodeId": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "role": "member",
+      "type": "add-knock-decision"
+    },
+    {
+      "peerNodeId": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "type": "friend-accept"
+    },
+    {
+      "payload": {
+        "approverNodeId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "canvasDocId": "canvas-1",
+        "knockId": "fixed-id",
+        "role": "member"
+      },
+      "peerNodeId": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "type": "canvas-knock-approve"
+    }
+  ],
+  "nowIso": "2026-01-02T03:04:05.000Z",
+  "stateIn": {
+    "friendRequestsFrom": "everyone",
+    "friends": [],
+    "groups": [],
+    "outboundRequests": [],
+    "pendingRequests": [],
+    "profile": {
+      "accentColor": 1193046,
+      "avatarDataUrl": "",
+      "bio": "local bio",
+      "nodeId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "username": "local"
+    },
+    "profileVisibility": "friends",
+    "shareGroups": []
+  },
+  "stateOut": {
+    "friendRequestsFrom": "everyone",
+    "friends": [
+      {
+        "alias": "",
+        "createdAt": "2026-01-02T03:04:05.000Z",
+        "group": "default",
+        "id": "fixed-id",
+        "isHub": false,
+        "nodeIds": [
+          {
+            "addedAt": "2026-01-02T03:04:05.000Z",
+            "avatarDataUrl": "",
+            "bio": "",
+            "lastSeenAt": "2026-01-02T03:04:05.000Z",
+            "nodeId": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "profileDocId": "",
+            "profileUpdatedAt": "",
+            "username": "alice"
+          }
+        ],
+        "username": "alice"
+      }
+    ],
+    "groups": [],
+    "outboundRequests": [],
+    "pendingRequests": [],
+    "profile": {
+      "accentColor": 1193046,
+      "avatarDataUrl": "",
+      "bio": "local bio",
+      "nodeId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "username": "local"
+    },
+    "profileVisibility": "friends",
+    "shareGroups": []
+  }
+}

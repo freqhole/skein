@@ -15,6 +15,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use haruspex::friend::FriendStatus;
 use iroh::protocol::Router;
 use iroh::Endpoint;
 use iroh_blobs::api::downloader::Downloader;
@@ -439,7 +440,7 @@ impl Service {
                 tracing::info!(peer = %from, username = %from_username, "friend request received");
                 // auto-accept for phase-1 prototype. real ACL flow comes later.
                 self.friendz_store
-                    .upsert(from, friendz::FriendStatus::Accepted, None)
+                    .upsert(from, FriendStatus::Accepted, None)
                     .await?;
                 // sticky: only ever set true, never reset to false when a
                 // later message omits the flag (docs/hub-and-profile-plan.md
@@ -473,7 +474,7 @@ impl Service {
             } => {
                 tracing::info!(peer = %from, username = %from_username, "friend accept received");
                 self.friendz_store
-                    .upsert(from, friendz::FriendStatus::Accepted, None)
+                    .upsert(from, FriendStatus::Accepted, None)
                     .await?;
                 if is_hub == Some(true) {
                     self.userz.mark_as_hub(from).await?;

@@ -3,12 +3,12 @@ import type { MessagezDocLike } from "../storage/local-kv-doc";
 import type { CanvasDocument, InvitableRole } from "../canvas/canvas-doc";
 import { CanvasStore } from "../canvas/canvas-store";
 import type { ProfileStore } from "../canvas/profile-doc";
+import type { GossipDigestProfileEntry } from "@freqhole/haruspex/protocol";
 import {
   FriendzProtocol,
   type BlobSeekMessage,
   type CanvasActivityEntry,
   type GossipDigestMessage,
-  type GossipDigestProfileEntry,
 } from "../p2p/friends-protocol";
 import { initBridge, setOutboundRequestHook, setGossipNowHook } from "../p2p/friendz-bridge";
 import { getMiddenNode, getStoredIdentity } from "../p2p/identity";

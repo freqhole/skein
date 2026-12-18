@@ -5,11 +5,7 @@
 //! no passwords, no sessions, no roles.
 //!
 //! storage is haruspex's own `PeerDirectory`/`SqlitePeerDirectory` (its
-//! `peerz` table, distinct from skein's original `userz` table). the one
-//! field haruspex's `PeerProfile` shape represents differently is
-//! `accent_color`: skein stores it as a `0xRRGGBB` integer, haruspex as an
-//! arbitrary `#rrggbb`-style hex string - converted at this module's
-//! boundary.
+//! `peerz` table, distinct from skein's original `userz` table).
 
 use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
@@ -26,17 +22,6 @@ pub enum UserError {
 
     #[error("haruspex store error: {0}")]
     Store(#[from] haruspex::error::StoreError),
-}
-
-/// `0` means "no accent color set" - matches skein's original convention.
-pub(crate) fn accent_color_to_hex(color: i64) -> String {
-    format!("#{:06x}", color & 0xff_ffff)
-}
-
-fn hex_to_accent_color(hex: Option<String>) -> i64 {
-    hex.as_deref()
-        .and_then(|s| i64::from_str_radix(s.trim_start_matches('#'), 16).ok())
-        .unwrap_or(0)
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -106,7 +91,7 @@ impl Directory {
             alias: alias.map(str::to_string),
             bio: bio.map(str::to_string),
             avatar_blake3: avatar_blake3.map(str::to_string),
-            accent_color: accent_color.map(accent_color_to_hex),
+            accent_color,
             is_self: true,
             is_hub: false,
             first_seen: now,
@@ -153,7 +138,7 @@ impl Directory {
             alias: None,
             bio: bio.map(str::to_string),
             avatar_blake3: avatar_blake3.map(str::to_string),
-            accent_color: accent_color.map(accent_color_to_hex),
+            accent_color,
             is_self: false,
             is_hub: false,
             first_seen: now,
@@ -222,7 +207,7 @@ impl PeerRecord {
             alias: p.alias,
             bio: p.bio,
             avatar_blake3: p.avatar_blake3,
-            accent_color: hex_to_accent_color(p.accent_color),
+            accent_color: p.accent_color.unwrap_or(0),
             first_seen_at: p.first_seen,
             last_seen_at: p.last_seen,
             is_self: p.is_self,
@@ -319,6 +304,74 @@ mod tests {
         assert_eq!(after_second.bio.as_deref(), Some("hello"));
         assert_eq!(after_second.avatar_blake3.as_deref(), Some("av-a"));
         assert!(!after_second.is_self);
+    }
+
+    #[tokio::test]
+    async fn accent_colors_round_trip_and_partial_updates_preserve_them() {
+        let dir = make_dir().await;
+        dir.upsert_self_full("self", Some("me"), None, None, None, None)
+            .await
+            .unwrap();
+        assert_eq!(dir.get_self().await.unwrap().unwrap().accent_color, 0);
+
+        dir.upsert_self_full("self", None, None, None, None, Some(0x1234567))
+            .await
+            .unwrap();
+        dir.upsert_self_full("self", None, None, Some("bio"), None, None)
+            .await
+            .unwrap();
+        assert_eq!(
+            dir.get_self().await.unwrap().unwrap().accent_color,
+            0x234567
+        );
+        dir.upsert_self_full("self", None, None, None, None, Some(0))
+            .await
+            .unwrap();
+        assert_eq!(dir.get_self().await.unwrap().unwrap().accent_color, 0);
+
+        dir.upsert_profile_full("peer", None, None, None, Some(0xaabbcc))
+            .await
+            .unwrap();
+        dir.upsert_profile_full("peer", Some("alice"), None, None, None)
+            .await
+            .unwrap();
+        assert_eq!(
+            dir.get("peer").await.unwrap().unwrap().accent_color,
+            0xaabbcc
+        );
+        dir.upsert_profile_full("peer", None, None, None, Some(0))
+            .await
+            .unwrap();
+        assert_eq!(dir.get("peer").await.unwrap().unwrap().accent_color, 0);
+    }
+
+    #[tokio::test]
+    async fn legacy_accent_values_are_read_and_invalid_values_report_errors() {
+        let dir = make_dir().await;
+        dir.upsert_profile("peer", Some("alice"), None, None)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE peerz SET accent_color = '##abc' WHERE node_id = 'peer'")
+            .execute(&dir.haruspex_pool)
+            .await
+            .unwrap();
+        assert_eq!(dir.get("peer").await.unwrap().unwrap().accent_color, 0xabc);
+
+        sqlx::query("UPDATE peerz SET accent_color = 'invalid' WHERE node_id = 'peer'")
+            .execute(&dir.haruspex_pool)
+            .await
+            .unwrap();
+        assert!(matches!(dir.get("peer").await, Err(UserError::Store(_))));
+        assert!(matches!(
+            dir.upsert_profile("peer", Some("bob"), None, None).await,
+            Err(UserError::Store(_))
+        ));
+        let name: String =
+            sqlx::query_scalar("SELECT display_name FROM peerz WHERE node_id = 'peer'")
+                .fetch_one(&dir.haruspex_pool)
+                .await
+                .unwrap();
+        assert_eq!(name, "alice");
     }
 
     #[tokio::test]

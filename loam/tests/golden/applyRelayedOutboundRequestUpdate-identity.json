@@ -1,0 +1,102 @@
+{
+  "event": {
+    "info": {
+      "toAccentColor": 11259375,
+      "toAvatarDataUrl": "data:carol",
+      "toBio": "hello",
+      "toUsername": "carol"
+    },
+    "toNodeId": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+  },
+  "fn": "applyRelayedOutboundRequestUpdate",
+  "messagesOut": [],
+  "nowIso": "2026-01-02T03:04:05.000Z",
+  "stateIn": {
+    "friendRequestsFrom": "everyone",
+    "friends": [
+      {
+        "alias": "",
+        "createdAt": "2026-01-02T03:04:05.000Z",
+        "group": "default",
+        "id": "friend-dddd",
+        "isHub": false,
+        "nodeIds": [
+          {
+            "addedAt": "2026-01-02T03:04:05.000Z",
+            "avatarDataUrl": "",
+            "bio": "",
+            "lastSeenAt": "2026-01-02T03:04:05.000Z",
+            "nodeId": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "username": "peer"
+          }
+        ],
+        "username": ""
+      }
+    ],
+    "groups": [],
+    "outboundRequests": [
+      {
+        "sentAt": "2026-01-02T03:04:05.000Z",
+        "status": "pending",
+        "toNodeId": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "toUsername": ""
+      }
+    ],
+    "pendingRequests": [],
+    "profile": {
+      "accentColor": 1193046,
+      "avatarDataUrl": "",
+      "bio": "local bio",
+      "nodeId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "username": "local"
+    },
+    "profileVisibility": "friends",
+    "shareGroups": []
+  },
+  "stateOut": {
+    "friendRequestsFrom": "everyone",
+    "friends": [
+      {
+        "alias": "",
+        "createdAt": "2026-01-02T03:04:05.000Z",
+        "group": "default",
+        "id": "friend-dddd",
+        "isHub": false,
+        "nodeIds": [
+          {
+            "accentColor": 11259375,
+            "addedAt": "2026-01-02T03:04:05.000Z",
+            "avatarDataUrl": "data:carol",
+            "bio": "hello",
+            "lastSeenAt": "2026-01-02T03:04:05.000Z",
+            "nodeId": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "username": "carol"
+          }
+        ],
+        "username": "carol"
+      }
+    ],
+    "groups": [],
+    "outboundRequests": [
+      {
+        "sentAt": "2026-01-02T03:04:05.000Z",
+        "status": "pending",
+        "toAccentColor": 11259375,
+        "toAvatarDataUrl": "data:carol",
+        "toBio": "hello",
+        "toNodeId": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "toUsername": "carol"
+      }
+    ],
+    "pendingRequests": [],
+    "profile": {
+      "accentColor": 1193046,
+      "avatarDataUrl": "",
+      "bio": "local bio",
+      "nodeId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "username": "local"
+    },
+    "profileVisibility": "friends",
+    "shareGroups": []
+  }
+}

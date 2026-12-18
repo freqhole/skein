@@ -18,12 +18,13 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use haruspex::friend::FriendDirection;
 use iroh::endpoint::RelayStatus;
 use iroh::Watcher;
 use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
 
-use crate::friendz::{self, Direction};
+use crate::friendz;
 use crate::hub_repo::HubRepo;
 use crate::protocol::hub_admin::{disk_space, list_pending_knocks};
 use crate::snatch::HubSnatchEngine;
@@ -210,7 +211,7 @@ async fn render_frame(
 
     let pending_friend_requests = ctx
         .friendz_store
-        .list_pending(Some(Direction::Inbound))
+        .list_pending(Some(FriendDirection::Inbound))
         .await
         .unwrap_or_default();
     let pending_knocks = list_pending_knocks(&ctx.hub_repo).await;
@@ -253,7 +254,11 @@ async fn display_name_for(userz: &userz::Directory, node_id: &str) -> String {
             Some(name) if !name.is_empty() => name,
             _ => short_node_id(node_id),
         },
-        _ => short_node_id(node_id),
+        Ok(None) => short_node_id(node_id),
+        Err(error) => {
+            tracing::warn!(peer = node_id, %error, "dashboard: failed to load peer profile");
+            short_node_id(node_id)
+        }
     }
 }
 
@@ -278,5 +283,54 @@ fn format_bytes(bytes: u64) -> String {
         format!("{bytes} {}", UNITS[unit_idx])
     } else {
         format!("{value:.1} {}", UNITS[unit_idx])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::{Arc, Mutex};
+
+    struct LogWriter(Arc<Mutex<Vec<u8>>>);
+
+    impl std::io::Write for LogWriter {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(buf);
+            Ok(buf.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn malformed_profile_is_logged_and_uses_missing_name_fallback() {
+        let pool = haruspex::testing::open_in_memory().await;
+        let dir = userz::Directory::new(pool.clone());
+        dir.upsert_profile("peer", Some("alice"), None, None)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE peerz SET accent_color = 'invalid' WHERE node_id = 'peer'")
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let output = Arc::new(Mutex::new(Vec::new()));
+        let writer = output.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .without_time()
+            .with_ansi(false)
+            .with_writer(move || LogWriter(writer.clone()))
+            .finish();
+        let guard = tracing::subscriber::set_default(subscriber);
+        assert_eq!(display_name_for(&dir, "missing").await, "missing");
+        assert_eq!(display_name_for(&dir, "peer").await, "peer");
+        drop(guard);
+        let log = String::from_utf8(output.lock().unwrap().clone()).unwrap();
+        assert!(log.contains("dashboard: failed to load peer profile"));
+        assert!(log.contains("peer=\"peer\""));
+        assert!(log.contains("invalid persisted accent color"));
+        assert!(!log.contains("peer=\"missing\""));
     }
 }

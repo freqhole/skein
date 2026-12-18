@@ -1,0 +1,87 @@
+{
+  "event": {},
+  "fn": "pruneExpiredFriendRequestRelay",
+  "messagesOut": [],
+  "nowIso": "2026-01-02T03:04:05.000Z",
+  "stateIn": {
+    "friendRequestsFrom": "everyone",
+    "friends": [],
+    "groups": [],
+    "outboundRequests": [
+      {
+        "expiresAt": "2026-01-01T00:00:00.000Z",
+        "status": "pending",
+        "toNodeId": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      {
+        "expiresAt": "2026-01-01T00:00:00.000Z",
+        "status": "accepted",
+        "toNodeId": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+      }
+    ],
+    "pendingRequests": [],
+    "profile": {
+      "accentColor": 1193046,
+      "avatarDataUrl": "",
+      "bio": "local bio",
+      "nodeId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "username": "local"
+    },
+    "profileVisibility": "friends",
+    "relayedFriendRequestOutcomes": [
+      {
+        "expiresAt": "2026-01-01T00:00:00.000Z",
+        "fromNodeId": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "resolverNodeId": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+      }
+    ],
+    "relayedFriendRequests": [
+      {
+        "expiresAt": "2026-01-01T00:00:00.000Z",
+        "fromNodeId": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "toNodeId": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+      },
+      {
+        "expiresAt": "2026-03-03T03:04:05.000Z",
+        "fromNodeId": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "toNodeId": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+      }
+    ],
+    "shareGroups": []
+  },
+  "stateOut": {
+    "friendRequestsFrom": "everyone",
+    "friends": [],
+    "groups": [],
+    "outboundRequests": [
+      {
+        "expiresAt": "2026-01-01T00:00:00.000Z",
+        "status": "expired",
+        "toNodeId": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      {
+        "expiresAt": "2026-01-01T00:00:00.000Z",
+        "status": "accepted",
+        "toNodeId": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+      }
+    ],
+    "pendingRequests": [],
+    "profile": {
+      "accentColor": 1193046,
+      "avatarDataUrl": "",
+      "bio": "local bio",
+      "nodeId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "username": "local"
+    },
+    "profileVisibility": "friends",
+    "relayedFriendRequestOutcomes": [],
+    "relayedFriendRequests": [
+      {
+        "expiresAt": "2026-03-03T03:04:05.000Z",
+        "fromNodeId": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "toNodeId": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+      }
+    ],
+    "shareGroups": []
+  }
+}

@@ -17,6 +17,7 @@ use std::time::Instant;
 use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
 use freqhole_reliquary::blobz::{BlobRecord, BlobSortField, NewBlobMeta, SortDirection};
 use freqhole_reliquary::identity;
+use haruspex::friend::{FriendDirection, FriendStatus};
 use iroh::Endpoint;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -846,10 +847,10 @@ struct FriendAddArgs {
 
 async fn friend_add(args: FriendAddArgs, state: &AppState) -> Result<Value, DispatchError> {
     let status = match args.status.as_deref() {
-        Some("pending") => friendz::FriendStatus::Pending,
-        Some("blocked") => friendz::FriendStatus::Blocked,
-        Some("allowed") => friendz::FriendStatus::Allowed,
-        _ => friendz::FriendStatus::Accepted,
+        Some("pending") => FriendStatus::Pending,
+        Some("blocked") => FriendStatus::Blocked,
+        Some("allowed") => FriendStatus::Allowed,
+        _ => FriendStatus::Accepted,
     };
     // friendz fk → userz: ensure a user row exists before upserting the edge.
     state.userz.touch(&args.node_id).await?;
@@ -935,7 +936,7 @@ async fn social_get_state(state: &AppState) -> Result<Value, DispatchError> {
         }
 
         match (f.status, f.direction) {
-            (friendz::FriendStatus::Accepted, _) | (friendz::FriendStatus::Allowed, _) => {
+            (FriendStatus::Accepted, _) | (FriendStatus::Allowed, _) => {
                 friends.push(json!({
                     "id": f.friend_node_id,
                     "group_name": group_name,
@@ -959,9 +960,9 @@ async fn social_get_state(state: &AppState) -> Result<Value, DispatchError> {
                     }],
                 }));
             }
-            (friendz::FriendStatus::Pending, dir) => {
+            (FriendStatus::Pending, dir) => {
                 let direction = match dir {
-                    Some(friendz::Direction::Outbound) => "outbound",
+                    Some(FriendDirection::Outbound) => "outbound",
                     _ => "inbound",
                 };
                 let req = json!({
@@ -987,7 +988,7 @@ async fn social_get_state(state: &AppState) -> Result<Value, DispatchError> {
                 }
             }
             // Blocked rows are intentionally not surfaced in the social doc.
-            (friendz::FriendStatus::Blocked, _) => {}
+            (FriendStatus::Blocked, _) => {}
         }
     }
 
@@ -1031,7 +1032,7 @@ async fn social_add_friend(
         .friendz_store
         .upsert_full(
             &args.node_id,
-            friendz::FriendStatus::Accepted,
+            FriendStatus::Accepted,
             None,
             args.alias.as_deref(),
             None,
@@ -1086,7 +1087,7 @@ async fn social_create_request(
     args: SocialCreateRequestArgs,
     state: &AppState,
 ) -> Result<Value, DispatchError> {
-    let direction = friendz::Direction::parse(&args.direction);
+    let direction = FriendDirection::parse(&args.direction);
 
     state.userz.touch(&args.node_id).await?;
     if let Some(name) = args.display_name.as_deref() {
@@ -1101,10 +1102,10 @@ async fn social_create_request(
     // don't downgrade an existing accepted/allowed/blocked row to pending.
     if let Some(existing) = state.friendz_store.get(&args.node_id).await? {
         match existing.status {
-            friendz::FriendStatus::Accepted
-            | friendz::FriendStatus::Allowed
-            | friendz::FriendStatus::Blocked => return Ok(Value::Null),
-            friendz::FriendStatus::Pending => {}
+            FriendStatus::Accepted | FriendStatus::Allowed | FriendStatus::Blocked => {
+                return Ok(Value::Null)
+            }
+            FriendStatus::Pending => {}
         }
     }
 
@@ -1112,7 +1113,7 @@ async fn social_create_request(
         .friendz_store
         .upsert_full(
             &args.node_id,
-            friendz::FriendStatus::Pending,
+            FriendStatus::Pending,
             direction,
             None,
             None,
@@ -1137,7 +1138,7 @@ async fn social_update_request(
             state.userz.touch(&args.id).await?;
             state
                 .friendz_store
-                .upsert(&args.id, friendz::FriendStatus::Accepted, None)
+                .upsert(&args.id, FriendStatus::Accepted, None)
                 .await?;
         }
         "rejected" | "cancelled" => {
@@ -1148,7 +1149,7 @@ async fn social_update_request(
             state.userz.touch(&args.id).await?;
             state
                 .friendz_store
-                .upsert(&args.id, friendz::FriendStatus::Pending, None)
+                .upsert(&args.id, FriendStatus::Pending, None)
                 .await?;
         }
         other => {
@@ -1173,7 +1174,7 @@ async fn social_delete_request(
     // only delete if the row is still in a pending/rejected request state —
     // never blow away a real friendship via this code path.
     if let Some(existing) = state.friendz_store.get(&args.id).await? {
-        if matches!(existing.status, friendz::FriendStatus::Pending) {
+        if matches!(existing.status, FriendStatus::Pending) {
             state.friendz_store.delete(&args.id).await?;
         }
     }

@@ -26,6 +26,7 @@ import {
   type CoreMessage,
   type FriendzClient,
   type FriendzMessage as WireMessage,
+  type GossipDigestProfileEntry,
   type WireRole,
 } from "@freqhole/haruspex/protocol";
 import type { BiStreamLike, MiddenStreamNode } from "./iroh-network-adapter";
@@ -304,14 +305,6 @@ export interface GossipDigestPendingKnock {
   requesterUsername: string;
   message: string;
   knockedAt: string;
-}
-
-/** a profile-doc pointer entry in a gossip digest - identical shape on
- *  both sides of the wire, no translation needed. */
-export interface GossipDigestProfileEntry {
-  peerNodeId: string;
-  profileDocId: string;
-  updatedAt: string;
 }
 
 /** a friend request being relayed through mutual friends/hubs so it

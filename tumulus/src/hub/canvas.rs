@@ -1797,6 +1797,7 @@ impl HubPeerService {
 mod tests {
     use super::*;
     use crate::hub_repo::HubRepo;
+    use haruspex::friend::FriendStatus;
 
     /// seed a canvas doc with "synced" content (`version`/`widgets`/`title`
     /// present — the same fields `record_knock_in_canvas_doc`'s and
@@ -2232,5 +2233,92 @@ mod tests {
         .await
         .expect("spawn_blocking should not panic");
         assert!(!recorded, "an unsynced doc must not be written to");
+    }
+
+    fn synced_canvas_bytes() -> Vec<u8> {
+        let mut doc = automerge::Automerge::new();
+        doc.transact::<_, _, automerge::AutomergeError>(|tx| {
+            use automerge::transaction::Transactable;
+            tx.put(automerge::ROOT, "version", 1_i64)?;
+            tx.put_object(automerge::ROOT, "widgets", automerge::ObjType::Map)?;
+            tx.put(automerge::ROOT, "title", "test canvas")?;
+            Ok(())
+        })
+        .expect("seed canvas doc");
+        doc.save()
+    }
+
+    #[tokio::test]
+    async fn handle_gossip_digest_relays_knocks_from_friends_only() {
+        let (hub, _data_dir) = super::super::messages::test_support::make_hub(Some((
+            "canvas-1",
+            synced_canvas_bytes(),
+        )))
+        .await;
+        hub.friendz_store
+            .upsert("friend-peer", FriendStatus::Accepted, None)
+            .await
+            .expect("seed friend");
+
+        let knock = GossipDigestPendingKnock {
+            knock_id: "knock-1".to_string(),
+            node_id: "requester-1".to_string(),
+            username: Some("alice".to_string()),
+            message: "let me in".to_string(),
+            scope: WireKnockScope::Resource {
+                resource_id: "canvas-1".to_string(),
+                requested_role: Some(haruspex::acl::Role::Member),
+            },
+            knocked_at: "2026-01-01T00:00:00Z".to_string(),
+        };
+
+        hub.handle_gossip_digest(
+            "stranger-peer",
+            Vec::new(),
+            Vec::new(),
+            vec![knock.clone()],
+            Vec::new(),
+            Vec::new(),
+        )
+        .await;
+
+        hub.handle_gossip_digest(
+            "friend-peer",
+            Vec::new(),
+            Vec::new(),
+            vec![knock],
+            Vec::new(),
+            Vec::new(),
+        )
+        .await;
+
+        let handle = hub
+            .hub_repo
+            .find("canvas-1")
+            .await
+            .expect("seeded canvas is loaded");
+        tokio::task::spawn_blocking(move || {
+            use automerge::ReadDoc;
+            handle.with_document(|doc| {
+                let (_, pending_obj) = doc
+                    .get(automerge::ROOT, "pendingKnocks")
+                    .unwrap()
+                    .expect("friend's knock should be relayed");
+                let (_, knock_obj) = doc
+                    .get(&pending_obj, "requester-1")
+                    .unwrap()
+                    .expect("knock should be keyed by requester node id");
+                let (knock_id, _) = doc.get(&knock_obj, "knockId").unwrap().unwrap();
+                assert_eq!(knock_id.to_str(), Some("knock-1"));
+                let (username, _) = doc.get(&knock_obj, "requesterUsername").unwrap().unwrap();
+                assert_eq!(username.to_str(), Some("alice"));
+                let (message, _) = doc.get(&knock_obj, "message").unwrap().unwrap();
+                assert_eq!(message.to_str(), Some("let me in"));
+            });
+        })
+        .await
+        .expect("spawn_blocking should not panic");
+
+        hub.shutdown().await;
     }
 }

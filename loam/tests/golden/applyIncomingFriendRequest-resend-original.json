@@ -1,0 +1,57 @@
+{
+  "event": {
+    "fromNodeId": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "msg": {
+      "avatarDataUrl": "data:old",
+      "bio": "old bio",
+      "fromUsername": "alice"
+    },
+    "relayedBy": ""
+  },
+  "fn": "applyIncomingFriendRequest",
+  "messagesOut": [],
+  "nowIso": "2026-01-02T03:04:05.000Z",
+  "stateIn": {
+    "friendRequestsFrom": "everyone",
+    "friends": [],
+    "groups": [],
+    "outboundRequests": [],
+    "pendingRequests": [],
+    "profile": {
+      "accentColor": 1193046,
+      "avatarDataUrl": "",
+      "bio": "local bio",
+      "nodeId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "username": "local"
+    },
+    "profileVisibility": "friends",
+    "shareGroups": []
+  },
+  "stateOut": {
+    "friendRequestsFrom": "everyone",
+    "friends": [],
+    "groups": [],
+    "outboundRequests": [],
+    "pendingRequests": [
+      {
+        "expiresAt": "2026-03-03T03:04:05.000Z",
+        "fromAvatarDataUrl": "data:old",
+        "fromBio": "old bio",
+        "fromNodeId": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "fromUsername": "alice",
+        "receivedAt": "2026-01-02T03:04:05.000Z",
+        "relayedBy": "",
+        "status": "pending"
+      }
+    ],
+    "profile": {
+      "accentColor": 1193046,
+      "avatarDataUrl": "",
+      "bio": "local bio",
+      "nodeId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "username": "local"
+    },
+    "profileVisibility": "friends",
+    "shareGroups": []
+  }
+}

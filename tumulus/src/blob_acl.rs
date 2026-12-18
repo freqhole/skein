@@ -53,6 +53,7 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use haruspex::friend::FriendStatus;
 use iroh_blobs::provider::events::EventSender;
 
 use crate::friendz;
@@ -253,7 +254,7 @@ impl AccessGate for BlobAclGate {
         if let Some(canvas) = &self.canvas {
             if matches!(
                 self.friendz.get(peer_node_id).await,
-                Ok(Some(f)) if f.status == friendz::FriendStatus::Blocked
+                Ok(Some(f)) if f.status == FriendStatus::Blocked
             ) {
                 tracing::info!(peer = peer_node_id, "blob-acl: denied, peer is blocked");
                 return false;
@@ -292,9 +293,18 @@ impl AccessGate for BlobAclGate {
         // back to friendz status (+ known-hub fallback) as the sole gate.
         if !self.friendz.is_friend(peer_node_id).await {
             let known_hub = match &self.userz {
-                Some(userz) => {
-                    matches!(userz.get(peer_node_id).await, Ok(Some(rec)) if rec.is_hub)
-                }
+                Some(userz) => match userz.get(peer_node_id).await {
+                    Ok(Some(rec)) => rec.is_hub,
+                    Ok(None) => false,
+                    Err(error) => {
+                        tracing::warn!(
+                            peer = peer_node_id,
+                            %error,
+                            "blob-acl: failed to load peer profile"
+                        );
+                        false
+                    }
+                },
                 None => false,
             };
             if known_hub {
@@ -345,6 +355,19 @@ pub fn build_gated_blobs_events(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct LogWriter(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+
+    impl std::io::Write for LogWriter {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(buf);
+            Ok(buf.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
 
     /// persist a canvas doc (with a single "file" widget pointing at
     /// `widget_doc_id`, plus the given `.acl` entries) and its widget-state
@@ -474,7 +497,7 @@ mod tests {
             .expect("touch userz row");
         let friendz_store = friendz::Store::new(haruspex_pool, pool);
         friendz_store
-            .upsert("alice", friendz::FriendStatus::Accepted, None)
+            .upsert("alice", FriendStatus::Accepted, None)
             .await
             .expect("upsert friend");
 
@@ -529,7 +552,7 @@ mod tests {
         let friendz_store = friendz::Store::new(haruspex_pool, pool);
         // bob IS a hub friend...
         friendz_store
-            .upsert("bob", friendz::FriendStatus::Accepted, None)
+            .upsert("bob", FriendStatus::Accepted, None)
             .await
             .expect("upsert friend");
 
@@ -562,7 +585,7 @@ mod tests {
             .expect("touch userz row");
         let friendz_store = friendz::Store::new(haruspex_pool, pool);
         friendz_store
-            .upsert("alice", friendz::FriendStatus::Accepted, None)
+            .upsert("alice", FriendStatus::Accepted, None)
             .await
             .expect("upsert friend");
 
@@ -624,7 +647,7 @@ mod tests {
             .expect("touch userz row");
         let friendz_store = friendz::Store::new(haruspex_pool, pool);
         friendz_store
-            .upsert("alice", friendz::FriendStatus::Blocked, None)
+            .upsert("alice", FriendStatus::Blocked, None)
             .await
             .expect("upsert blocked");
 
@@ -644,7 +667,7 @@ mod tests {
             .expect("touch userz row");
         let friendz_store = friendz::Store::new(haruspex_pool, pool);
         friendz_store
-            .upsert("alice", friendz::FriendStatus::Accepted, None)
+            .upsert("alice", FriendStatus::Accepted, None)
             .await
             .expect("upsert friend");
 
@@ -688,6 +711,35 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn friend_or_known_hub_gate_denies_a_hub_with_a_malformed_profile() {
+        let pool = crate::db::open_in_memory().await;
+        let haruspex_pool = haruspex::testing::open_in_memory().await;
+        let userz_dir = crate::userz::Directory::new(haruspex_pool.clone());
+        userz_dir.mark_as_hub("hub-1").await.unwrap();
+        sqlx::query("UPDATE peerz SET accent_color = 'invalid' WHERE node_id = 'hub-1'")
+            .execute(&haruspex_pool)
+            .await
+            .unwrap();
+        let friendz_store = friendz::Store::new(haruspex_pool, pool);
+        let gate = BlobAclGate::friend_or_known_hub(friendz_store, userz_dir);
+
+        let output = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let writer = output.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .without_time()
+            .with_ansi(false)
+            .with_writer(move || LogWriter(writer.clone()))
+            .finish();
+        let guard = tracing::subscriber::set_default(subscriber);
+        assert!(!gate.allow_blob("hub-1", "anything-at-all").await);
+        drop(guard);
+        let log = String::from_utf8(output.lock().unwrap().clone()).unwrap();
+        assert!(log.contains("blob-acl: failed to load peer profile"));
+        assert!(log.contains("peer=\"hub-1\""));
+        assert!(log.contains("invalid persisted accent color"));
+    }
+
+    #[tokio::test]
     async fn friend_or_known_hub_gate_still_allows_a_regular_friend() {
         let pool = crate::db::open_in_memory().await;
         let haruspex_pool = haruspex::testing::open_in_memory().await;
@@ -695,7 +747,7 @@ mod tests {
         userz_dir.touch("alice").await.expect("touch userz row");
         let friendz_store = friendz::Store::new(haruspex_pool, pool);
         friendz_store
-            .upsert("alice", friendz::FriendStatus::Accepted, None)
+            .upsert("alice", FriendStatus::Accepted, None)
             .await
             .expect("upsert friend");
 

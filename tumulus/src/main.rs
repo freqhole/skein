@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use clap::{Parser, Subcommand};
 use freqhole_reliquary::blobz::{BlobStore, SqliteBlobStore};
 use freqhole_reliquary::identity;
+use haruspex::friend::FriendStatus;
 use iroh::SecretKey;
 use tumulus::{adminz, db, friendz, userz};
 
@@ -347,7 +348,7 @@ async fn friend(data_dir: PathBuf, cmd: FriendCommand) -> anyhow::Result<()> {
             let existing = store.get(node_id).await?;
             if matches!(
                 existing.as_ref().map(|f| f.status),
-                Some(friendz::FriendStatus::Accepted)
+                Some(FriendStatus::Accepted)
             ) {
                 println!("{node_id} is already an accepted friend; leaving as-is");
                 return Ok(());
@@ -355,9 +356,7 @@ async fn friend(data_dir: PathBuf, cmd: FriendCommand) -> anyhow::Result<()> {
             // record a peer row for this node id up front, same as any
             // other peer we've encountered.
             users.touch(node_id).await?;
-            let friend = store
-                .upsert(node_id, friendz::FriendStatus::Allowed, None)
-                .await?;
+            let friend = store.upsert(node_id, FriendStatus::Allowed, None).await?;
             println!(
                 "allowed {} (status = {})",
                 friend.friend_node_id,

@@ -1,0 +1,70 @@
+{
+  "event": {
+    "fromNodeId": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "msg": {
+      "accentColor": 6636321,
+      "avatarDataUrl": "data:new",
+      "bio": "new bio",
+      "fromUsername": "alice-new"
+    },
+    "relayedBy": ""
+  },
+  "fn": "applyIncomingFriendRequest",
+  "messagesOut": [],
+  "nowIso": "2026-01-02T03:04:05.000Z",
+  "stateIn": {
+    "friendRequestsFrom": "everyone",
+    "friends": [],
+    "groups": [],
+    "outboundRequests": [],
+    "pendingRequests": [
+      {
+        "expiresAt": "2026-03-03T03:04:05.000Z",
+        "fromAvatarDataUrl": "data:old",
+        "fromBio": "old bio",
+        "fromNodeId": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "fromUsername": "alice",
+        "receivedAt": "2026-01-02T03:04:05.000Z",
+        "relayedBy": "",
+        "status": "pending"
+      }
+    ],
+    "profile": {
+      "accentColor": 1193046,
+      "avatarDataUrl": "",
+      "bio": "local bio",
+      "nodeId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "username": "local"
+    },
+    "profileVisibility": "friends",
+    "shareGroups": []
+  },
+  "stateOut": {
+    "friendRequestsFrom": "everyone",
+    "friends": [],
+    "groups": [],
+    "outboundRequests": [],
+    "pendingRequests": [
+      {
+        "expiresAt": "2026-03-03T03:04:05.000Z",
+        "fromAccentColor": 6636321,
+        "fromAvatarDataUrl": "data:new",
+        "fromBio": "new bio",
+        "fromNodeId": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "fromUsername": "alice-new",
+        "receivedAt": "2026-01-02T03:04:05.000Z",
+        "relayedBy": "",
+        "status": "pending"
+      }
+    ],
+    "profile": {
+      "accentColor": 1193046,
+      "avatarDataUrl": "",
+      "bio": "local bio",
+      "nodeId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "username": "local"
+    },
+    "profileVisibility": "friends",
+    "shareGroups": []
+  }
+}
