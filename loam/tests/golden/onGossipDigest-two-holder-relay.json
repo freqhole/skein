@@ -1,0 +1,192 @@
+{
+  "event": {
+    "fromNodeId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "gossipNow": true,
+    "message": {
+      "canvasUpdates": [],
+      "friendRequestOutcomes": [],
+      "pendingFriendRequests": [
+        {
+          "expiresAt": "2026-03-03T03:04:05.000Z",
+          "fromAvatarDataUrl": "",
+          "fromBio": "requester bio",
+          "fromNodeId": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "fromUsername": "alice",
+          "requestedAt": "2026-01-02T03:04:05.000Z",
+          "toNodeId": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+        }
+      ],
+      "pendingInvites": [],
+      "pendingKnocks": [],
+      "profiles": []
+    },
+    "onlinePeers": [
+      "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+    ]
+  },
+  "fn": "onGossipDigest",
+  "messagesOut": [
+    {
+      "payload": {
+        "canvasUpdates": [],
+        "pendingFriendRequests": [
+          {
+            "expiresAt": "2026-03-03T03:04:05.000Z",
+            "fromAvatarDataUrl": "",
+            "fromBio": "requester bio",
+            "fromNodeId": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "fromUsername": "alice",
+            "requestedAt": "2026-01-02T03:04:05.000Z",
+            "toAvatarDataUrl": "",
+            "toBio": "",
+            "toNodeId": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "toUsername": "peer"
+          }
+        ],
+        "pendingInvites": [],
+        "pendingKnocks": []
+      },
+      "peerNodeId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    },
+    {
+      "payload": {
+        "canvasUpdates": [],
+        "pendingFriendRequests": [
+          {
+            "expiresAt": "2026-03-03T03:04:05.000Z",
+            "fromAvatarDataUrl": "",
+            "fromBio": "requester bio",
+            "fromNodeId": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "fromUsername": "alice",
+            "requestedAt": "2026-01-02T03:04:05.000Z",
+            "toAvatarDataUrl": "",
+            "toBio": "",
+            "toNodeId": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "toUsername": "peer"
+          }
+        ],
+        "pendingInvites": [],
+        "pendingKnocks": []
+      },
+      "peerNodeId": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+    }
+  ],
+  "nowIso": "2026-01-02T03:04:05.000Z",
+  "stateIn": {
+    "friendRequestsFrom": "everyone",
+    "friends": [
+      {
+        "alias": "",
+        "createdAt": "2026-01-02T03:04:05.000Z",
+        "group": "default",
+        "id": "friend-bbbb",
+        "isHub": false,
+        "nodeIds": [
+          {
+            "addedAt": "2026-01-02T03:04:05.000Z",
+            "avatarDataUrl": "",
+            "bio": "",
+            "lastSeenAt": "2026-01-02T03:04:05.000Z",
+            "nodeId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "username": "peer"
+          }
+        ],
+        "username": "peer"
+      },
+      {
+        "alias": "",
+        "createdAt": "2026-01-02T03:04:05.000Z",
+        "group": "default",
+        "id": "friend-dddd",
+        "isHub": false,
+        "nodeIds": [
+          {
+            "addedAt": "2026-01-02T03:04:05.000Z",
+            "avatarDataUrl": "",
+            "bio": "",
+            "lastSeenAt": "2026-01-02T03:04:05.000Z",
+            "nodeId": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "username": "peer"
+          }
+        ],
+        "username": "peer"
+      }
+    ],
+    "groups": [],
+    "outboundRequests": [],
+    "pendingRequests": [],
+    "profile": {
+      "accentColor": 1193046,
+      "avatarDataUrl": "",
+      "bio": "local bio",
+      "nodeId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "username": "local"
+    },
+    "profileVisibility": "friends",
+    "shareGroups": []
+  },
+  "stateOut": {
+    "friendRequestsFrom": "everyone",
+    "friends": [
+      {
+        "alias": "",
+        "createdAt": "2026-01-02T03:04:05.000Z",
+        "group": "default",
+        "id": "friend-bbbb",
+        "isHub": false,
+        "nodeIds": [
+          {
+            "addedAt": "2026-01-02T03:04:05.000Z",
+            "avatarDataUrl": "",
+            "bio": "",
+            "lastSeenAt": "2026-01-02T03:04:05.000Z",
+            "nodeId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "username": "peer"
+          }
+        ],
+        "username": "peer"
+      },
+      {
+        "alias": "",
+        "createdAt": "2026-01-02T03:04:05.000Z",
+        "group": "default",
+        "id": "friend-dddd",
+        "isHub": false,
+        "nodeIds": [
+          {
+            "addedAt": "2026-01-02T03:04:05.000Z",
+            "avatarDataUrl": "",
+            "bio": "",
+            "lastSeenAt": "2026-01-02T03:04:05.000Z",
+            "nodeId": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "username": "peer"
+          }
+        ],
+        "username": "peer"
+      }
+    ],
+    "groups": [],
+    "outboundRequests": [],
+    "pendingRequests": [],
+    "profile": {
+      "accentColor": 1193046,
+      "avatarDataUrl": "",
+      "bio": "local bio",
+      "nodeId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "username": "local"
+    },
+    "profileVisibility": "friends",
+    "relayedFriendRequests": [
+      {
+        "expiresAt": "2026-03-03T03:04:05.000Z",
+        "fromAvatarDataUrl": "",
+        "fromBio": "requester bio",
+        "fromNodeId": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "fromUsername": "alice",
+        "requestedAt": "2026-01-02T03:04:05.000Z",
+        "toNodeId": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+      }
+    ],
+    "shareGroups": []
+  }
+}

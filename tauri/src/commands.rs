@@ -476,6 +476,7 @@ async fn dispatch(
     state: &AppState,
 ) -> Result<Value, DispatchError> {
     match action {
+        "take_pending_deep_links" => Ok(json!(tauri::Manager::state::<crate::deep_link::PendingDeepLinks>(app).take())),
         // identity / status
         //
         // `identity_status` is read-only — it never generates a keypair or

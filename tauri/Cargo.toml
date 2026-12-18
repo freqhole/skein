@@ -28,6 +28,7 @@ tauri = { version = "=2.10.3", features = [
 tauri-runtime = "=2.10.1"
 tauri-runtime-wry = "=2.10.1"
 tauri-plugin-dialog = "2"
+tauri-plugin-deep-link = "=2.4.7"
 tauri-plugin-opener = "2"
 tauri-plugin-shell = "2"
 tauri-plugin-window-state = "2"

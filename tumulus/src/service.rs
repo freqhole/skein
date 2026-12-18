@@ -367,6 +367,18 @@ impl Service {
             FriendzEvent::PeerOffline { node_id } => {
                 tracing::info!(peer = %node_id, "peer offline");
             }
+            FriendzEvent::Unsupported {
+                from_node_id,
+                message_type,
+                reason,
+            } => {
+                tracing::debug!(
+                    peer = %from_node_id,
+                    message_type = %message_type,
+                    reason = reason.as_str(),
+                    "ignored unsupported friendz message"
+                );
+            }
             FriendzEvent::MessageReceived {
                 from_node_id,
                 message,
@@ -406,6 +418,7 @@ impl Service {
                 tracing::debug!(peer = %from, message_type = %message_type, "ignoring app extension in phase-1");
                 return Ok(());
             }
+            FriendzMessage::Unsupported(_) => return Ok(()),
         };
         match core {
             CoreMessage::Heartbeat { .. } => {

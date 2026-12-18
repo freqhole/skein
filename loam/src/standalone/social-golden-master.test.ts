@@ -274,6 +274,10 @@ async function replay(record: GoldenMaster): Promise<GoldenMaster> {
       invoke = async () => {
         wiring.protocol.onGossipDigest?.(event.message, event.fromNodeId);
         await Promise.resolve();
+        if (event.gossipNow) {
+          gossipFriendRequestsNow();
+          await Promise.resolve();
+        }
         messagesOut.push(...wiring.sent.splice(0));
       };
       break;
@@ -631,6 +635,87 @@ describe("social golden masters", () => {
     } finally {
       wiring.stop();
     }
+  });
+
+  it("keeps the original deadline through two relay holders to the target", async () => {
+    const original = initialRelayRequest();
+    expect(original.expiresAt).toBe(EXPIRY);
+    const holder1 = createSocialDoc({ friends: [friend(REQUESTER), friend(OTHER)] });
+    const wiring1 = await createWiringHarness(holder1.socialDoc);
+    let forwarded: any;
+    try {
+      wiring1.onlinePeers([OTHER]);
+      wiring1.protocol.onGossipDigest?.({
+        canvasUpdates: [],
+        pendingInvites: [],
+        pendingKnocks: [],
+        pendingFriendRequests: [original],
+      } as any, REQUESTER);
+      await Promise.resolve();
+      gossipFriendRequestsNow();
+      await Promise.resolve();
+
+      expect((holder1.socialDoc.current as any).relayedFriendRequests[0].expiresAt).toBe(EXPIRY);
+      const toOther = (wiring1.sent as any[]).filter((message) => message.peerNodeId === OTHER);
+      expect(toOther).toHaveLength(1);
+      expect(toOther[0].payload.pendingFriendRequests[0].expiresAt).toBe(EXPIRY);
+      forwarded = toOther[0].payload;
+    } finally {
+      wiring1.stop();
+    }
+
+    const holder2 = createSocialDoc({ friends: [friend(RELAY), friend(TARGET)] });
+    const wiring2 = await createWiringHarness(holder2.socialDoc);
+    const event = {
+      fromNodeId: RELAY,
+      onlinePeers: [TARGET],
+      gossipNow: true,
+      message: forwarded,
+    };
+    let delivered: any;
+    try {
+      const record = await capture(
+        "onGossipDigest-two-holder-relay.json",
+        "onGossipDigest",
+        holder2.socialDoc,
+        event,
+        wiring2.sent,
+        async () => {
+          wiring2.onlinePeers(event.onlinePeers);
+          wiring2.protocol.onGossipDigest?.(event.message, event.fromNodeId);
+          await Promise.resolve();
+          gossipFriendRequestsNow();
+          await Promise.resolve();
+        }
+      );
+      expect((record.stateOut as any).relayedFriendRequests[0].expiresAt).toBe(EXPIRY);
+      const toTarget = (record.messagesOut as any[]).filter((message) => message.peerNodeId === TARGET);
+      expect(toTarget).toHaveLength(1);
+      delivered = toTarget[0].payload.pendingFriendRequests[0];
+      expect(delivered.expiresAt).toBe(EXPIRY);
+    } finally {
+      wiring2.stop();
+    }
+
+    const target = createSocialDoc();
+    applyIncomingFriendRequest(
+      { protocol: protocolWithMessages([]), sDoc: target.socialDoc },
+      delivered.fromNodeId,
+      {
+        fromUsername: delivered.fromUsername,
+        bio: delivered.fromBio,
+        avatarDataUrl: delivered.fromAvatarDataUrl,
+        expiresAt: delivered.expiresAt,
+      },
+      OTHER
+    );
+    expect(target.socialDoc.current.pendingRequests).toHaveLength(1);
+    expect(target.socialDoc.current.pendingRequests[0]).toMatchObject({
+      fromNodeId: REQUESTER,
+      status: "pending",
+      relayedBy: OTHER,
+      expiresAt: EXPIRY,
+    });
   });
 
   it("folds an outcome relayed back to the requester into its outbound request", async () => {

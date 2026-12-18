@@ -12,6 +12,7 @@
     "core:resources:default",
     "core:webview:default",
     "dialog:default",
+    "deep-link:default",
     "opener:default",
     "shell:default",
     "window-state:default"

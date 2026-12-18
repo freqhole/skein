@@ -8,6 +8,7 @@
 //! because the process started.
 
 mod commands;
+mod deep_link;
 mod epub_repair;
 mod pdf;
 mod streams;
@@ -281,13 +282,17 @@ pub fn run() {
         .plugin(tauri_plugin_shell::init());
 
     #[cfg(desktop)]
+    let builder = builder.plugin(tauri_plugin_deep_link::init());
+    #[cfg(desktop)]
     let builder = builder.plugin(tauri_plugin_window_state::Builder::default().build());
 
     builder
+        .manage(deep_link::PendingDeepLinks::default())
         .manage(app_state)
         .manage(runtime)
         .invoke_handler(tauri::generate_handler![commands::skein_dispatch])
         .setup(move |app| {
+            #[cfg(desktop)] deep_link::setup(app.handle());
             // windows are built here (not declared in tauri.conf.json's
             // `app.windows`) so android gets exactly one window and no
             // trace of the desktop-only settings window - mirrors

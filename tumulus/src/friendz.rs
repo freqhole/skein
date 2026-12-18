@@ -110,21 +110,21 @@ impl Store {
         let now = now_secs();
         let existing = self.edges().get_edge(friend_node_id).await?;
 
-        let edge = HxFriendEdge {
-            node_id: friend_node_id.to_string(),
+        let mut edge = HxFriendEdge::new(
+            friend_node_id,
             status,
-            direction: direction
+            direction
                 .or_else(|| existing.as_ref().map(|e| e.direction))
                 .unwrap_or(FriendDirection::Inbound),
-            alias: alias
-                .map(str::to_string)
-                .or_else(|| existing.as_ref().and_then(|e| e.alias.clone())),
-            group_name: group_name
-                .map(str::to_string)
-                .or_else(|| existing.as_ref().and_then(|e| e.group_name.clone())),
-            created_at: existing.as_ref().map(|e| e.created_at).unwrap_or(now),
-            updated_at: now,
-        };
+            now,
+        )
+        .carry_from(existing.as_ref());
+        edge.alias = alias
+            .map(str::to_string)
+            .or_else(|| existing.as_ref().and_then(|e| e.alias.clone()));
+        edge.group_name = group_name
+            .map(str::to_string)
+            .or_else(|| existing.as_ref().and_then(|e| e.group_name.clone()));
         self.edges().upsert_edge(edge).await?;
 
         if let Some(doc_id) = narthex_doc_id {

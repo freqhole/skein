@@ -1,4 +1,5 @@
 import { Repo, type DocumentId } from "@automerge/automerge-repo";
+import { initSkeinDeepLinks } from "./deep-link";
 import { installLongTaskObserver } from "../dev/longtask-observer";
 import { registerEndpointAdapter } from "../p2p/endpoint-control";
 import { resolveDocReadyCached } from "../p2p/doc-ready";
@@ -4480,6 +4481,7 @@ class SkeinRouter {
 // ---------------------------------------------------------------------------
 
 async function boot(): Promise<void> {
+  void initSkeinDeepLinks();
   // opt-in only (`localStorage.skein.debugLongTask = "1"`) — no cost paid
   // by default; enable when chasing a main-thread stall.
   if (localStorage.getItem("skein.debugLongTask") === "1") installLongTaskObserver();

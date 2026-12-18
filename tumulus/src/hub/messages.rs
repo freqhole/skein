@@ -116,6 +116,18 @@ impl HubPeerService {
                 // longer answer.
                 self.engine.clear_peer(&node_id);
             }
+            FriendzEvent::Unsupported {
+                from_node_id,
+                message_type,
+                reason,
+            } => {
+                tracing::debug!(
+                    peer = %from_node_id,
+                    message_type = %message_type,
+                    reason = reason.as_str(),
+                    "ignored unsupported friendz message"
+                );
+            }
             FriendzEvent::MessageReceived {
                 from_node_id,
                 message,
@@ -146,6 +158,7 @@ impl HubPeerService {
                 self.handle_app_extension(from_node_id, &message_type, &payload)
                     .await;
             }
+            FriendzMessage::Unsupported(_) => {}
         }
     }
 
