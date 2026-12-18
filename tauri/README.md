@@ -42,6 +42,17 @@ cargo tauri dev                       # full dev workflow (needs cargo-tauri)
 cargo install tauri-cli --version "^2.0"
 ```
 
+## deep links
+
+the app registers `skein://`; `skein://o/<token>` is parsed in
+`loam/src/standalone/deep-link.ts`. urls received before loam listens are
+queued for `take_pending_deep_links`; later urls use the `skein-deep-link`
+event. on macos, the scheme works only in a bundled app (`cargo tauri build`),
+not under `tauri dev`; linux and windows register it at runtime. mobile
+registration and single-instance forwarding are not implemented. a second
+launch with a url starts a second process. a bundled-app manual check has not
+been performed.
+
 ## IPC surface
 
 single command `skein_dispatch(action, payload)` — see

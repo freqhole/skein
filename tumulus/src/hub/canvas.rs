@@ -14,7 +14,9 @@
 
 use std::collections::HashSet;
 
-use haruspex::protocol::{CoreMessage, FriendzMessage, GossipDigestPendingKnock, WireKnockScope};
+use haruspex::protocol::{
+    build_gossip_digest, CoreMessage, FriendzMessage, GossipDigestPendingKnock, WireKnockScope,
+};
 
 use super::wire;
 use super::HubPeerService;
@@ -148,15 +150,10 @@ impl HubPeerService {
         })
         .ok();
 
-        let digest = FriendzMessage::Core(CoreMessage::GossipDigest {
-            v: 1,
-            pending_knocks,
-            // the hub doesn't track profile docs at all — see
-            // `GossipDigestProfileEntry`'s doc comment in haruspex's
-            // `protocol::messages`.
-            profiles: Vec::new(),
-            app_payload,
-        });
+        // the hub doesn't track profile docs at all — see
+        // `GossipDigestProfileEntry`'s doc comment in haruspex's
+        // `protocol::messages`.
+        let digest = build_gossip_digest(pending_knocks, Vec::new(), app_payload);
 
         if let Err(e) = self.send_friendz_message(peer_node_id, &digest).await {
             tracing::warn!(
