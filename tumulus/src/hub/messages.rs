@@ -173,6 +173,7 @@ impl HubPeerService {
                 bio,
                 avatar_data_url,
                 is_hub,
+                ext,
                 ..
             } => {
                 // update the remote peer's profile in userz.
@@ -209,15 +210,17 @@ impl HubPeerService {
 
                 if let Err(e) = self
                     .userz
-                    .upsert_profile(
+                    .upsert_profile_full_with_ext(
                         from_node_id,
                         Some(&username),
                         Some(&bio),
                         avatar_blake3.as_deref(),
+                        None,
+                        ext,
                     )
                     .await
                 {
-                    tracing::debug!(
+                    tracing::warn!(
                         peer = %from_node_id,
                         error = %e,
                         "failed to update remote peer profile in userz"
@@ -382,6 +385,7 @@ impl HubPeerService {
                     profile_doc_id: None,
                     profile_updated_at: None,
                     is_hub: Some(true),
+                    ext: None,
                 });
                 match self.send_friendz_message(from_node_id, &profile_resp).await {
                     Ok(()) => {
@@ -527,10 +531,25 @@ impl HubPeerService {
                 // are wired up.
                 tracing::debug!(peer = %from_node_id, "received hello/hello-ok (unused)");
             }
-            CoreMessage::IdentityUpdate { .. } => {
-                // not adopted yet — low-risk to add later (see the friendz
-                // protocol spec's message-mapping table), no current caller.
-                tracing::debug!(peer = %from_node_id, "received identity-update (unused)");
+            CoreMessage::IdentityUpdate { node_id, ext, .. } => {
+                if let Some(ext) = ext {
+                    if node_id != from_node_id {
+                        tracing::warn!(peer = %from_node_id, "ignored identity update for another peer");
+                    } else if let Err(error) = self
+                        .userz
+                        .upsert_profile_full_with_ext(
+                            from_node_id,
+                            None,
+                            None,
+                            None,
+                            None,
+                            Some(ext),
+                        )
+                        .await
+                    {
+                        tracing::warn!(peer = %from_node_id, %error, "failed to update peer profile extensions");
+                    }
+                }
             }
             CoreMessage::AclChange {
                 resource_id,
@@ -962,6 +981,58 @@ mod tests {
             .expect("read friend")
             .expect("friend row exists");
         assert_eq!(friend.status, expected, "friend status for {node_id}");
+    }
+
+    #[tokio::test]
+    async fn profile_extensions_round_trip_through_hub_directory() {
+        let (hub, _data_dir) = test_support::make_hub(None).await;
+        let response = serde_json::json!({
+            "type": "profile-response",
+            "v": 1,
+            "username": "alice",
+            "bio": "",
+            "avatarDataUrl": "",
+            "ext": {
+                "skein": {"v": 1, "theme": "dark"},
+                "other": {"v": 2, "value": "preserved"}
+            }
+        });
+        hub.handle_message("peer-a", serde_json::from_value(response).unwrap())
+            .await;
+
+        let update = serde_json::json!({
+            "type": "identity-update",
+            "v": 1,
+            "nodeId": "peer-a",
+            "ext": {"skein": {"v": 1, "theme": "light"}}
+        });
+        hub.handle_message("peer-a", serde_json::from_value(update).unwrap())
+            .await;
+        let record = hub.userz.get("peer-a").await.unwrap().unwrap();
+        let ext = record.ext.unwrap();
+        assert_eq!(
+            ext.get_raw("skein"),
+            Some(&serde_json::json!({"v": 1, "theme": "light"}))
+        );
+        assert_eq!(
+            ext.get_raw("other"),
+            Some(&serde_json::json!({"v": 2, "value": "preserved"}))
+        );
+
+        let spoof = serde_json::json!({
+            "type": "identity-update",
+            "v": 1,
+            "nodeId": "peer-a",
+            "ext": {"other": {"v": 2, "value": "changed"}}
+        });
+        hub.handle_message("peer-b", serde_json::from_value(spoof).unwrap())
+            .await;
+        assert_eq!(
+            hub.userz.get("peer-a").await.unwrap().unwrap().ext,
+            Some(ext)
+        );
+        assert!(hub.userz.get("peer-b").await.unwrap().is_none());
+        hub.shutdown().await;
     }
 
     #[tokio::test]

@@ -577,6 +577,7 @@ impl HubPeerService {
                         profile_doc_id: None,
                         profile_updated_at: None,
                         is_hub: Some(true),
+                        ext: None,
                     });
                     let local_profile = LocalProfile {
                         username: p.username.clone(),

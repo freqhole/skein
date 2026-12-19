@@ -14,6 +14,7 @@ use thiserror::Error;
 use haruspex::profile::sqlite::SqlitePeerDirectory;
 use haruspex::profile::PeerDirectory as _;
 use haruspex::profile::PeerProfile;
+use haruspex::record::Ext;
 
 #[derive(Debug, Error)]
 pub enum UserError {
@@ -32,6 +33,8 @@ pub struct PeerRecord {
     pub bio: Option<String>,
     pub avatar_blake3: Option<String>,
     pub accent_color: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ext: Option<Ext>,
     pub first_seen_at: i64,
     pub last_seen_at: i64,
     pub is_self: bool,
@@ -84,6 +87,30 @@ impl Directory {
         avatar_blake3: Option<&str>,
         accent_color: Option<i64>,
     ) -> Result<(), UserError> {
+        self.upsert_self_full_with_ext(
+            node_id,
+            display_name,
+            alias,
+            bio,
+            avatar_blake3,
+            accent_color,
+            None,
+        )
+        .await
+    }
+
+    /// upsert self fields and extensions atomically. supplied namespaces replace
+    /// whole values; omitted namespaces are preserved. invalid bags return errors.
+    pub async fn upsert_self_full_with_ext(
+        &self,
+        node_id: &str,
+        display_name: Option<&str>,
+        alias: Option<&str>,
+        bio: Option<&str>,
+        avatar_blake3: Option<&str>,
+        accent_color: Option<i64>,
+        ext: Option<Ext>,
+    ) -> Result<(), UserError> {
         let now = now_secs();
         let profile = PeerProfile {
             node_id: node_id.to_string(),
@@ -92,7 +119,7 @@ impl Directory {
             bio: bio.map(str::to_string),
             avatar_blake3: avatar_blake3.map(str::to_string),
             accent_color,
-            ext: None,
+            ext,
             is_self: true,
             is_hub: false,
             first_seen: now,
@@ -132,6 +159,28 @@ impl Directory {
         avatar_blake3: Option<&str>,
         accent_color: Option<i64>,
     ) -> Result<(), UserError> {
+        self.upsert_profile_full_with_ext(
+            node_id,
+            display_name,
+            bio,
+            avatar_blake3,
+            accent_color,
+            None,
+        )
+        .await
+    }
+
+    /// upsert peer fields and extensions atomically using the shared directory's
+    /// namespace merge and validation. None and empty bags preserve namespaces.
+    pub async fn upsert_profile_full_with_ext(
+        &self,
+        node_id: &str,
+        display_name: Option<&str>,
+        bio: Option<&str>,
+        avatar_blake3: Option<&str>,
+        accent_color: Option<i64>,
+        ext: Option<Ext>,
+    ) -> Result<(), UserError> {
         let now = now_secs();
         let profile = PeerProfile {
             node_id: node_id.to_string(),
@@ -140,7 +189,7 @@ impl Directory {
             bio: bio.map(str::to_string),
             avatar_blake3: avatar_blake3.map(str::to_string),
             accent_color,
-            ext: None,
+            ext,
             is_self: false,
             is_hub: false,
             first_seen: now,
@@ -211,6 +260,7 @@ impl PeerRecord {
             bio: p.bio,
             avatar_blake3: p.avatar_blake3,
             accent_color: p.accent_color.unwrap_or(0),
+            ext: p.ext,
             first_seen_at: p.first_seen,
             last_seen_at: p.last_seen,
             is_self: p.is_self,
@@ -229,9 +279,213 @@ fn now_secs() -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use haruspex::record::MAX_EXTRA_BYTES;
+    use serde_json::json;
 
     async fn make_dir() -> Directory {
         Directory::new(haruspex::testing::open_in_memory().await)
+    }
+
+    #[tokio::test]
+    async fn extensions_persist_with_self_and_peer_fields_on_reread() {
+        let dir = make_dir().await;
+        let mut ext = Ext::new();
+        ext.set("skein", json!({"widget": "opaque", "nested": [1, null]}));
+        dir.upsert_self_full_with_ext(
+            "self",
+            Some("me"),
+            Some("alias"),
+            Some("bio"),
+            Some("avatar"),
+            Some(0x123456),
+            Some(ext.clone()),
+        )
+        .await
+        .unwrap();
+        dir.upsert_profile_full_with_ext(
+            "peer",
+            Some("alice"),
+            Some("hello"),
+            Some("av"),
+            Some(0xabcdef),
+            Some(ext.clone()),
+        )
+        .await
+        .unwrap();
+
+        let reread = Directory::new(dir.haruspex_pool.clone());
+        let own = reread.get_self().await.unwrap().unwrap();
+        assert_eq!(own.ext, Some(ext.clone()));
+        assert_eq!(own.alias.as_deref(), Some("alias"));
+        assert_eq!(own.bio.as_deref(), Some("bio"));
+        assert_eq!(own.avatar_blake3.as_deref(), Some("avatar"));
+        assert_eq!(own.accent_color, 0x123456);
+        let peer = reread.get("peer").await.unwrap().unwrap();
+        assert_eq!(peer.ext, Some(ext));
+        assert_eq!(peer.display_name.as_deref(), Some("alice"));
+        assert_eq!(peer.bio.as_deref(), Some("hello"));
+        assert_eq!(peer.avatar_blake3.as_deref(), Some("av"));
+        assert_eq!(peer.accent_color, 0xabcdef);
+        assert!(!peer.is_self);
+    }
+
+    #[tokio::test]
+    async fn extension_merges_replace_namespaces_and_legacy_updates_preserve_them() {
+        let dir = make_dir().await;
+        let mut ext = Ext::new();
+        ext.set("skein", json!({"old": true, "value": 1}));
+        ext.set("other", json!({"keep": [null, 2]}));
+        dir.upsert_self_full_with_ext(
+            "self",
+            Some("me"),
+            None,
+            Some("bio"),
+            None,
+            None,
+            Some(ext.clone()),
+        )
+        .await
+        .unwrap();
+        let mut update = Ext::new();
+        update.set("skein", json!({"value": 2}));
+        update.set("third", json!(null));
+        dir.upsert_profile_full_with_ext("self", Some("new"), None, None, None, Some(update))
+            .await
+            .unwrap();
+        ext.set("skein", json!({"value": 2}));
+        ext.set("third", json!(null));
+        dir.upsert_profile_full_with_ext("self", None, None, None, None, Some(Ext::new()))
+            .await
+            .unwrap();
+        dir.upsert_self("self", None, None, None).await.unwrap();
+        dir.upsert_profile("self", None, None, None).await.unwrap();
+        dir.touch("self").await.unwrap();
+        dir.set_alias("self", Some("local")).await.unwrap();
+        dir.set_alias("self", None).await.unwrap();
+        dir.mark_as_hub("self").await.unwrap();
+        let got = dir.get_self().await.unwrap().unwrap();
+        assert_eq!(got.ext, Some(ext));
+        assert_eq!(got.display_name.as_deref(), Some("new"));
+        assert_eq!(got.bio.as_deref(), Some("bio"));
+        assert!(got.is_hub);
+    }
+
+    #[tokio::test]
+    async fn invalid_extensions_reject_field_updates_and_new_rows() {
+        let dir = make_dir().await;
+        let mut existing = Ext::new();
+        existing.set("other", json!("x".repeat(MAX_EXTRA_BYTES / 2)));
+        dir.upsert_profile_full_with_ext(
+            "peer",
+            Some("before"),
+            None,
+            None,
+            None,
+            Some(existing.clone()),
+        )
+        .await
+        .unwrap();
+        let before = serde_json::to_value(dir.get("peer").await.unwrap().unwrap()).unwrap();
+        let dropped: Ext = serde_json::from_str("[]").unwrap();
+        let mut oversized = Ext::new();
+        oversized.set("skein", json!("x".repeat(MAX_EXTRA_BYTES)));
+        let mut combined = Ext::new();
+        combined.set("skein", json!("x".repeat(MAX_EXTRA_BYTES / 2)));
+        let mut deep = Ext::new();
+        deep.set("skein", json!([[[[[[[[0]]]]]]]]));
+        for ext in [dropped, oversized, combined, deep] {
+            assert!(matches!(
+                dir.upsert_profile_full_with_ext(
+                    "peer",
+                    Some("after"),
+                    Some("new bio"),
+                    None,
+                    Some(7),
+                    Some(ext),
+                )
+                .await,
+                Err(UserError::Store(_))
+            ));
+            assert_eq!(
+                serde_json::to_value(dir.get("peer").await.unwrap().unwrap()).unwrap(),
+                before
+            );
+        }
+        let dropped: Ext = serde_json::from_str("false").unwrap();
+        assert!(matches!(
+            dir.upsert_self_full_with_ext(
+                "new", Some("me"), None, None, None, None, Some(dropped),
+            )
+            .await,
+            Err(UserError::Store(_))
+        ));
+        assert!(dir.get("new").await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn malformed_persisted_extensions_are_visible_and_never_overwritten() {
+        let dir = make_dir().await;
+        dir.upsert_self("self", Some("before"), None, None)
+            .await
+            .unwrap();
+        for bad in [
+            "not json".to_string(),
+            "[]".to_string(),
+            format!(r#"{{"large":"{}"}}"#, "x".repeat(MAX_EXTRA_BYTES)),
+            r#"{"deep":[[[[[[[[0]]]]]]]]}"#.to_string(),
+        ] {
+            sqlx::query("UPDATE peerz SET ext = ?1, last_seen = 1 WHERE node_id = 'self'")
+                .bind(&bad)
+                .execute(&dir.haruspex_pool)
+                .await
+                .unwrap();
+            assert!(matches!(dir.get("self").await, Err(UserError::Store(_))));
+            assert!(matches!(dir.get_self().await, Err(UserError::Store(_))));
+            let mut valid = Ext::new();
+            valid.set("skein", json!({"value": 1}));
+            for ext in [None, Some(valid)] {
+                assert!(matches!(
+                    dir.upsert_self_full_with_ext(
+                        "self",
+                        Some("after"),
+                        None,
+                        None,
+                        None,
+                        None,
+                        ext,
+                    )
+                    .await,
+                    Err(UserError::Store(_))
+                ));
+                let row: (String, String, i64) = sqlx::query_as(
+                    "SELECT ext, display_name, last_seen FROM peerz WHERE node_id = 'self'",
+                )
+                .fetch_one(&dir.haruspex_pool)
+                .await
+                .unwrap();
+                assert_eq!(row, (bad.clone(), "before".into(), 1));
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn record_serde_accepts_legacy_profiles_and_round_trips_extensions() {
+        let dir = make_dir().await;
+        dir.touch("peer").await.unwrap();
+        let legacy = serde_json::to_value(dir.get("peer").await.unwrap().unwrap()).unwrap();
+        assert!(legacy.get("ext").is_none());
+        let mut record: PeerRecord = serde_json::from_value(legacy).unwrap();
+        assert!(record.ext.is_none());
+        let mut ext = Ext::new();
+        ext.set("unknown", json!({"nested": [null, {"value": 1}]}));
+        record.ext = Some(ext.clone());
+        let encoded = serde_json::to_value(record).unwrap();
+        assert_eq!(
+            encoded["ext"]["unknown"],
+            json!({"nested": [null, {"value": 1}]})
+        );
+        let decoded: PeerRecord = serde_json::from_value(encoded).unwrap();
+        assert_eq!(decoded.ext, Some(ext));
     }
 
     #[tokio::test]

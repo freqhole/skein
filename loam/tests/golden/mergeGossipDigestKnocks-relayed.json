@@ -21,7 +21,8 @@
         "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
         "alice",
         "please let me in",
-        "knock-1"
+        "knock-1",
+        "2026-01-02T03:04:05.000Z"
       ],
       "type": "record-knock"
     },
