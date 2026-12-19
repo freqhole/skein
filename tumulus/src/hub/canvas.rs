@@ -1394,6 +1394,24 @@ fn record_knock_in_canvas_doc(
     requester_username: &str,
     message: &str,
 ) -> bool {
+    record_knock_in_canvas_doc_with_timestamp(
+        handle,
+        knock_id,
+        requester_node_id,
+        requester_username,
+        message,
+        None,
+    )
+}
+
+fn record_knock_in_canvas_doc_with_timestamp(
+    handle: &crate::hub_repo::DocHandle,
+    knock_id: &str,
+    requester_node_id: &str,
+    requester_username: &str,
+    message: &str,
+    knocked_at: Option<&str>,
+) -> bool {
     handle.with_document_mut(|doc| {
         record_knock_in_doc(
             doc,
@@ -1401,6 +1419,7 @@ fn record_knock_in_canvas_doc(
             requester_node_id,
             requester_username,
             message,
+            knocked_at,
         )
     })
 }
@@ -1481,8 +1500,24 @@ fn record_relayed_knock_in_canvas_doc(
             &entry.node_id,
             entry.username.as_deref().unwrap_or_default(),
             &entry.message,
+            Some(&entry.knocked_at),
         )
     })
+}
+
+fn knock_timestamp_for_storage(knocked_at: Option<&str>) -> String {
+    if let Some(timestamp) = knocked_at {
+        let timestamp = timestamp.to_ascii_uppercase();
+        if time::OffsetDateTime::parse(&timestamp, &time::format_description::well_known::Rfc3339)
+            .is_ok_and(|parsed| parsed.unix_timestamp() >= 0)
+        {
+            return timestamp;
+        }
+    }
+
+    time::OffsetDateTime::now_utc()
+        .format(&time::format_description::well_known::Rfc3339)
+        .unwrap_or_else(|_| "1970-01-01T00:00:00Z".to_string())
 }
 
 fn record_knock_in_doc(
@@ -1491,6 +1526,7 @@ fn record_knock_in_doc(
     requester_node_id: &str,
     requester_username: &str,
     message: &str,
+    knocked_at: Option<&str>,
 ) -> bool {
     use automerge::ReadDoc;
 
@@ -1519,9 +1555,7 @@ fn record_knock_in_doc(
         }
     }
 
-    let knocked_at = time::OffsetDateTime::now_utc()
-        .format(&time::format_description::well_known::Rfc3339)
-        .unwrap_or_else(|_| "1970-01-01T00:00:00Z".to_string());
+    let knocked_at = knock_timestamp_for_storage(knocked_at);
 
     let kid = knock_id.to_string();
     let nid = requester_node_id.to_string();
@@ -1560,6 +1594,43 @@ fn record_knock_in_doc(
                 "record_knock_in_canvas_doc: transact FAILED"
             );
             false
+        }
+    }
+}
+
+#[cfg(test)]
+mod knock_timestamp_tests {
+    use super::knock_timestamp_for_storage;
+    use time::{format_description::well_known::Rfc3339, OffsetDateTime};
+
+    #[test]
+    fn preserves_valid_nonnegative_carried_rfc3339_timestamp() {
+        let carried = "2026-01-02T03:04:05.123+01:30";
+        assert_eq!(knock_timestamp_for_storage(Some(carried)), carried);
+    }
+
+    #[test]
+    fn normalizes_valid_lowercase_separators() {
+        assert_eq!(
+            knock_timestamp_for_storage(Some("2026-01-02t03:04:05z")),
+            "2026-01-02T03:04:05Z"
+        );
+    }
+
+    #[test]
+    fn unsupported_timestamp_uses_receipt_time() {
+        for carried in [
+            None,
+            Some("not-a-timestamp"),
+            Some("2026-02-31T03:04:05Z"),
+            Some("2026-01-02T03:04:60Z"),
+            Some("1969-12-31T23:59:59.999Z"),
+        ] {
+            let before = OffsetDateTime::now_utc();
+            let stored = knock_timestamp_for_storage(carried);
+            let parsed = OffsetDateTime::parse(&stored, &Rfc3339).expect("fallback is RFC3339");
+            let after = OffsetDateTime::now_utc();
+            assert!(parsed >= before && parsed <= after);
         }
     }
 }
@@ -2439,6 +2510,8 @@ mod tests {
                 assert_eq!(username.to_str(), Some("alice"));
                 let (message, _) = doc.get(&knock_obj, "message").unwrap().unwrap();
                 assert_eq!(message.to_str(), Some("let me in"));
+                let (knocked_at, _) = doc.get(&knock_obj, "knockedAt").unwrap().unwrap();
+                assert_eq!(knocked_at.to_str(), Some("2026-01-01T00:00:00Z"));
             });
         })
         .await

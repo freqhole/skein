@@ -1,4 +1,5 @@
 import type { DocHandle, DocumentId, PeerId, Repo } from "@automerge/automerge-repo";
+import { z } from "zod";
 import type {
   CanvasDocument,
   CanvasPeer,
@@ -13,6 +14,16 @@ import { canvasRoleSchema, emptyCanvasDoc } from "./canvas-doc";
 import { resolveDocReady } from "../p2p/doc-ready";
 import { normalizeCanvasDoc } from "./automerge-values";
 import type { FriendEntry } from "../../widgets/narthex/social/schema";
+
+const knockTimestampSchema = z.iso.datetime({ offset: true });
+
+function validKnockTimestamp(value?: string): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const timestamp = value.toUpperCase();
+  return knockTimestampSchema.safeParse(timestamp).success && Date.parse(timestamp) >= 0
+    ? timestamp
+    : undefined;
+}
 
 /**
  * default bound for `CanvasStore.open()` when a caller passes no
@@ -290,7 +301,8 @@ export class CanvasStore {
    *
    * mirrors tomb's UNIQUE(node_id) + idempotent-retry + silent-rejection
    * behavior, adapted to an automerge map instead of a SQL constraint:
-   * - no existing entry: insert a fresh one, `decisions: []`.
+   * - no existing entry: insert a fresh one, `decisions: []`, and retain a
+   *   valid nonnegative RFC3339 timestamp or use the receipt time.
    * - existing entry still fully pending (no decisions yet): return it
    *   unchanged — this is a legitimate retry (e.g. the first knock message
    *   never actually reached a peer who could record it), not a new knock.
@@ -307,7 +319,8 @@ export class CanvasStore {
     requesterNodeId: string,
     requesterUsername: string,
     message: string,
-    knockId?: string
+    knockId?: string,
+    knockedAt?: string
   ): PendingCanvasKnock {
     this.handle.change((doc) => {
       if (!doc.pendingKnocks) doc.pendingKnocks = {} as Record<string, PendingCanvasKnock>;
@@ -317,7 +330,7 @@ export class CanvasStore {
           requesterNodeId,
           requesterUsername,
           message,
-          knockedAt: new Date().toISOString(),
+          knockedAt: validKnockTimestamp(knockedAt) ?? new Date().toISOString(),
           decisions: [],
         };
       }

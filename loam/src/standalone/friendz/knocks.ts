@@ -366,7 +366,13 @@ export async function mergeGossipDigestKnocks(
       }
       if (!isFriend(fromNodeId) || role === "viewer") continue;
 
-      store.recordKnock(knock.requesterNodeId, knock.requesterUsername, knock.message, knock.knockId);
+      store.recordKnock(
+        knock.requesterNodeId,
+        knock.requesterUsername,
+        knock.message,
+        knock.knockId,
+        knock.knockedAt
+      );
       log.debug(
         TAG,
         "gossip digest: merged pending knock for canvas:",

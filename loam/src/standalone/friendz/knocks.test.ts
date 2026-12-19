@@ -99,6 +99,63 @@ describe("mergeGossipDigestKnocks", () => {
     expect(store.doc().pendingKnocks?.[requester]).toBeDefined();
   });
 
+  it("preserves a valid carried RFC3339 timestamp", async () => {
+    const repo = createTestRepo();
+    const store = CanvasStore.create(repo);
+    store.setRole(relay, "member");
+    setFriends(relay);
+    const carriedTimestamp = "2026-01-02T03:04:05.123+01:30";
+    const entry = knock(store.handle.documentId);
+    entry.knockedAt = carriedTimestamp;
+
+    await mergeGossipDigestKnocks(repo, { pendingKnocks: [entry] }, relay);
+
+    expect(store.doc().pendingKnocks?.[requester]?.knockedAt).toBe(carriedTimestamp);
+  });
+
+  it("normalizes valid lowercase RFC3339 separators", async () => {
+    const repo = createTestRepo();
+    const store = CanvasStore.create(repo);
+    store.setRole(relay, "member");
+    setFriends(relay);
+    const entry = knock(store.handle.documentId);
+    entry.knockedAt = "2026-01-02t03:04:05z";
+
+    await mergeGossipDigestKnocks(repo, { pendingKnocks: [entry] }, relay);
+
+    expect(store.doc().pendingKnocks?.[requester]?.knockedAt).toBe("2026-01-02T03:04:05Z");
+  });
+
+  it("uses receipt time for malformed or pre-epoch timestamps", async () => {
+    const repo = createTestRepo();
+    const carriedTimestamps: Array<string | undefined> = [
+      "2026-02-31T03:04:05Z",
+      undefined,
+      "2026-01-02T03:04:60Z",
+      "1969-12-31T23:59:59.999Z",
+    ];
+    const stores = carriedTimestamps.map(() => CanvasStore.create(repo));
+    for (const store of stores) store.setRole(relay, "member");
+    setFriends(relay);
+    const entries = stores.map((store, index) => {
+      const entry = knock(store.handle.documentId);
+      const carried = carriedTimestamps[index];
+      if (carried === undefined) Reflect.deleteProperty(entry, "knockedAt");
+      else entry.knockedAt = carried;
+      return entry;
+    });
+    const receivedAt = Date.now();
+
+    await mergeGossipDigestKnocks(repo, { pendingKnocks: entries }, relay);
+
+    const recordedTimes = stores.map((store) =>
+      Date.parse(store.doc().pendingKnocks?.[requester]?.knockedAt ?? "")
+    );
+    expect(recordedTimes.every((timestamp) => timestamp >= receivedAt && timestamp <= Date.now())).toBe(
+      true
+    );
+  });
+
   it("rechecks friendship after opening a canvas", async () => {
     const repo = createTestRepo();
     const store = CanvasStore.create(repo);
