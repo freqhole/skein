@@ -471,6 +471,7 @@ impl Service {
                     bio: None,
                     avatar_data_url: None,
                     accent_color: None,
+                    ext: None,
                     // this router is the tauri-desktop outbound-only peer, NOT
                     // a hub (see docs/hub-and-profile-plan.md section 3.2) — never
                     // set the hub flag here, matching an ordinary browser peer.

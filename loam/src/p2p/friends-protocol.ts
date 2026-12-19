@@ -676,6 +676,10 @@ export class FriendzProtocol {
         break;
 
       case "identity-update":
+        if (msg.nodeId !== fromNodeId) {
+          log.warn(TAG, "ignoring identity update with mismatched sender:", fromNodeId.slice(0, 16) + "...");
+          break;
+        }
         this.onIdentityUpdate?.(
           {
             type: "identity-update",

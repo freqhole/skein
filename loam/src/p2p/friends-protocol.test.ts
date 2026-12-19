@@ -256,6 +256,40 @@ describe("FriendzProtocol", () => {
 
       expect(received).toEqual([{ username: "bob", from: peerId }]);
     });
+
+    it("does not automatically disclose extensions from the local profile", async () => {
+      const peerId = "b".repeat(64);
+      const friendly = new FriendzProtocol(defaultOptions({
+        getMidden: async () => mockMidden as unknown as MiddenStreamNode,
+        isFriend: (id) => id === peerId,
+        getLocalProfile: () => ({
+          username: "alice", bio: "", avatarDataUrl: "", ext: { private: { value: "secret" } },
+        }),
+      }));
+      const stream = createMockBiStream(peerId);
+      friendly.handleStream(stream as unknown as BiStreamLike);
+      stream.pushWire({ type: "profile-request", v: 1 });
+      await flush();
+      expect(lastWireJson(stream)).toMatchObject({ type: "profile-response", username: "alice" });
+      expect(lastWireJson(stream)).not.toHaveProperty("ext");
+
+      await friendly.sendIdentityUpdate(peerId);
+      expect(lastWireJson(stream)).toMatchObject({ type: "identity-update", nodeId: "a".repeat(64) });
+      expect(lastWireJson(stream)).not.toHaveProperty("ext");
+      friendly.destroy();
+    });
+
+    it("accepts identity updates only when the claimed node is the authenticated sender", async () => {
+      const received: Array<{ username: string | undefined; from: string }> = [];
+      protocol.onIdentityUpdate = (msg, from) => received.push({ username: msg.username, from });
+      const peerId = "b".repeat(64);
+      const stream = createMockBiStream(peerId);
+      protocol.handleStream(stream as unknown as BiStreamLike);
+      stream.pushWire({ type: "identity-update", v: 1, nodeId: "c".repeat(64), username: "spoofed" });
+      stream.pushWire({ type: "identity-update", v: 1, nodeId: peerId, username: "bob" });
+      await flush();
+      expect(received).toEqual([{ username: "bob", from: peerId }]);
+    });
   });
 
   describe("heartbeat / presence", () => {

@@ -355,6 +355,7 @@ impl HubPeerService {
                     bio: Some(hub_bio.clone()),
                     avatar_data_url: Some(hub_avatar_data_url.clone()),
                     accent_color: Some(hub_accent_color),
+                    ext: None,
                     // this router is a hub's friendz handler — always flag
                     // ourselves as a hub node (see docs/hub-and-profile-plan.md
                     // section 3.2; the tauri-desktop-peer router in service.rs
@@ -829,6 +830,7 @@ impl HubPeerService {
             bio: Some(hub_bio),
             avatar_data_url: Some(hub_avatar_data_url),
             accent_color: Some(hub_accent_color),
+            ext: None,
             // self-declare as a hub, same as the reactive FriendAccept path
             // (see `handle_core_message`'s `CoreMessage::FriendRequest` arm).
             is_hub: Some(true),
@@ -957,6 +959,7 @@ mod tests {
             bio: None,
             avatar_data_url: None,
             accent_color: None,
+            ext: None,
             is_hub: None,
         }
     }
