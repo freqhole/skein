@@ -2,7 +2,12 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vites
 import type { Repo } from "@automerge/automerge-repo";
 import { CanvasStore } from "../canvas/canvas-store";
 import type { FriendzProtocol } from "../p2p/friends-protocol";
-import { destroyBridge, gossipFriendRequestsNow, setGossipNowHook } from "../p2p/friendz-bridge";
+import {
+  destroyBridge,
+  gossipFriendRequestsNow,
+  initKnockSocialDocBridge,
+  setGossipNowHook,
+} from "../p2p/friendz-bridge";
 import {
   applyIncomingFriendRequest,
   applyRelayedOutboundRequestUpdate,
@@ -229,6 +234,26 @@ function fakeKnockStore(event: any, messagesOut: unknown[]) {
   return store as unknown as CanvasStore;
 }
 
+function setupKnockRelay(socialDoc: SocialDoc, fromNodeId: string, messagesOut: unknown[]) {
+  const relaySocial = createSocialDoc({
+    ...socialDoc.current,
+    friends: [...(socialDoc.current.friends ?? []), friend(fromNodeId)],
+  }).socialDoc;
+  initKnockSocialDocBridge(relaySocial);
+  const store = CanvasStore.create(createTestRepo());
+  store.setRole(fromNodeId, "member");
+  const recordKnock = store.recordKnock.bind(store);
+  vi.spyOn(store, "recordKnock").mockImplementation((...args) => {
+    messagesOut.push({ type: "record-knock", args });
+    return recordKnock(...args);
+  });
+  const open = vi.spyOn(CanvasStore, "open").mockResolvedValue(store);
+  return () => {
+    open.mockRestore();
+    initKnockSocialDocBridge(null);
+  };
+}
+
 async function replay(record: GoldenMaster): Promise<GoldenMaster> {
   vi.setSystemTime(new Date(record.nowIso));
   const state = createSocialDoc(record.stateIn as Record<string, unknown>);
@@ -283,11 +308,7 @@ async function replay(record: GoldenMaster): Promise<GoldenMaster> {
       break;
     }
     case "mergeGossipDigestKnocks": {
-      const store = {
-        recordKnock: (...args: unknown[]) => messagesOut.push({ type: "record-knock", args }),
-      } as unknown as CanvasStore;
-      const open = vi.spyOn(CanvasStore, "open").mockResolvedValue(store);
-      stop = () => open.mockRestore();
+      stop = setupKnockRelay(state.socialDoc, event.fromNodeId, messagesOut);
       invoke = async () => {
         await mergeGossipDigestKnocks(
           {} as Repo,
@@ -718,6 +739,73 @@ describe("social golden masters", () => {
     });
   });
 
+  it("preserves a shorter deadline through two relay holders to the target", async () => {
+    const expiresAt = "2026-01-12T03:04:05.000Z";
+    const original = { ...initialRelayRequest(), expiresAt };
+    const holder1 = createSocialDoc({ friends: [friend(REQUESTER), friend(OTHER)] });
+    const wiring1 = await createWiringHarness(holder1.socialDoc);
+    let forwarded: any;
+    try {
+      wiring1.onlinePeers([OTHER]);
+      wiring1.protocol.onGossipDigest?.({
+        canvasUpdates: [],
+        pendingInvites: [],
+        pendingKnocks: [],
+        pendingFriendRequests: [original],
+      } as any, REQUESTER);
+      await Promise.resolve();
+      gossipFriendRequestsNow();
+      await Promise.resolve();
+
+      expect((holder1.socialDoc.current as any).relayedFriendRequests[0].expiresAt).toBe(expiresAt);
+      const toOther = (wiring1.sent as any[]).filter((message) => message.peerNodeId === OTHER);
+      expect(toOther).toHaveLength(1);
+      expect(toOther[0].payload.pendingFriendRequests[0].expiresAt).toBe(expiresAt);
+      forwarded = toOther[0].payload;
+    } finally {
+      wiring1.stop();
+    }
+
+    const holder2 = createSocialDoc({ friends: [friend(RELAY), friend(TARGET)] });
+    const wiring2 = await createWiringHarness(holder2.socialDoc);
+    let delivered: any;
+    try {
+      wiring2.onlinePeers([TARGET]);
+      wiring2.protocol.onGossipDigest?.(forwarded, RELAY);
+      await Promise.resolve();
+      gossipFriendRequestsNow();
+      await Promise.resolve();
+
+      expect((holder2.socialDoc.current as any).relayedFriendRequests[0].expiresAt).toBe(expiresAt);
+      const toTarget = (wiring2.sent as any[]).filter((message) => message.peerNodeId === TARGET);
+      expect(toTarget).toHaveLength(1);
+      delivered = toTarget[0].payload.pendingFriendRequests[0];
+      expect(delivered.expiresAt).toBe(expiresAt);
+    } finally {
+      wiring2.stop();
+    }
+
+    const target = createSocialDoc();
+    applyIncomingFriendRequest(
+      { protocol: protocolWithMessages([]), sDoc: target.socialDoc },
+      delivered.fromNodeId,
+      {
+        fromUsername: delivered.fromUsername,
+        bio: delivered.fromBio,
+        avatarDataUrl: delivered.fromAvatarDataUrl,
+        expiresAt: delivered.expiresAt,
+      },
+      OTHER
+    );
+    expect(target.socialDoc.current.pendingRequests).toHaveLength(1);
+    expect(target.socialDoc.current.pendingRequests[0]).toMatchObject({
+      fromNodeId: REQUESTER,
+      status: "pending",
+      relayedBy: OTHER,
+      expiresAt,
+    });
+  });
+
   it("folds an outcome relayed back to the requester into its outbound request", async () => {
     const { socialDoc } = createSocialDoc({
       outboundRequests: [
@@ -778,10 +866,7 @@ describe("social golden masters", () => {
   it("merges relayed knocks and profile pointers", async () => {
     const { repo, socialDoc } = createSocialDoc({ friends: [friend(TARGET)] });
     const knockMessages: unknown[] = [];
-    const knockStore = {
-      recordKnock: (...args: unknown[]) => knockMessages.push({ type: "record-knock", args }),
-    } as unknown as CanvasStore;
-    const open = vi.spyOn(CanvasStore, "open").mockResolvedValue(knockStore);
+    const stopKnockRelay = setupKnockRelay(socialDoc, RELAY, knockMessages);
     const knockEvent = {
       fromNodeId: RELAY,
       message: {
@@ -797,21 +882,25 @@ describe("social golden masters", () => {
         ],
       },
     };
-    const knockRecord = await capture(
-      "mergeGossipDigestKnocks-relayed.json",
-      "mergeGossipDigestKnocks",
-      socialDoc,
-      knockEvent,
-      knockMessages,
-      async () =>
-        mergeGossipDigestKnocks(
-          repo,
-          knockEvent.message,
-          knockEvent.fromNodeId,
-          (info) => knockMessages.push({ type: "knock-relayed", info })
-        )
-    );
-    open.mockRestore();
+    let knockRecord: GoldenMaster;
+    try {
+      knockRecord = await capture(
+        "mergeGossipDigestKnocks-relayed.json",
+        "mergeGossipDigestKnocks",
+        socialDoc,
+        knockEvent,
+        knockMessages,
+        async () =>
+          mergeGossipDigestKnocks(
+            repo,
+            knockEvent.message,
+            knockEvent.fromNodeId,
+            (info) => knockMessages.push({ type: "knock-relayed", info })
+          )
+      );
+    } finally {
+      stopKnockRelay();
+    }
     expect(knockRecord.messagesOut).toContainEqual({
       type: "knock-relayed",
       info: { canvasDocId: "canvas-1", requesterNodeId: REQUESTER, relayedBy: RELAY },

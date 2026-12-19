@@ -1,9 +1,11 @@
 // canvas knock handlers, knock gossip merge, approve and decline; a leaf module.
 
 import type { DocumentId, Repo } from "@automerge/automerge-repo";
+import { getConflicts, getObjectId, isImmutableString } from "@automerge/automerge";
 import { log } from "@freqhole/reliquary/utils";
 import type { InvitableRole } from "../../canvas/canvas-doc";
 import { CanvasStore } from "../../canvas/canvas-store";
+import { isFriend } from "../../p2p/friendz-bridge";
 import type { FriendzProtocol, GossipDigestMessage } from "../../p2p/friends-protocol";
 import type { IrohNetworkAdapter } from "../../p2p/iroh-network-adapter";
 import { playNewMessageSound } from "../../sfx";
@@ -310,7 +312,60 @@ export async function mergeGossipDigestKnocks(
   }
   for (const knock of msg.pendingKnocks) {
     try {
+      if (
+        typeof fromNodeId !== "string" ||
+        !fromNodeId.trim() ||
+        !knock ||
+        typeof knock.requesterNodeId !== "string" ||
+        !knock.requesterNodeId.trim() ||
+        typeof knock.canvasDocId !== "string" ||
+        !knock.canvasDocId.trim()
+      ) {
+        log.warn(TAG, "gossip digest: malformed knock relay entry");
+        continue;
+      }
+      if (fromNodeId === knock.requesterNodeId || !isFriend(fromNodeId)) continue;
+
       const store = await CanvasStore.open(repo, knock.canvasDocId as DocumentId);
+      const doc = store.handle.doc();
+      if (!doc) {
+        log.warn(TAG, "gossip digest: canvas unavailable for knock relay");
+        continue;
+      }
+      if (getConflicts(doc, "acl")) {
+        log.warn(TAG, "gossip digest: conflicting canvas ACL for knock relay");
+        continue;
+      }
+      const acl = doc.acl;
+      if (acl === undefined) continue;
+      if (!acl || typeof acl !== "object" || Array.isArray(acl) || !getObjectId(acl)) {
+        log.warn(TAG, "gossip digest: malformed canvas ACL for knock relay");
+        continue;
+      }
+      if (getConflicts(acl, fromNodeId)) {
+        log.warn(TAG, "gossip digest: conflicting canvas ACL entry for knock relay");
+        continue;
+      }
+      const entry = acl[fromNodeId];
+      if (entry === undefined) continue;
+      if (!entry || typeof entry !== "object" || Array.isArray(entry) || !getObjectId(entry)) {
+        log.warn(TAG, "gossip digest: malformed canvas ACL entry for knock relay");
+        continue;
+      }
+      if (getConflicts(entry, "role")) {
+        log.warn(TAG, "gossip digest: conflicting canvas role for knock relay");
+        continue;
+      }
+      const rawRole: unknown = entry.role;
+      const role = typeof rawRole === "string"
+        ? rawRole
+        : isImmutableString(rawRole) ? rawRole.toString() : undefined;
+      if (role !== "viewer" && role !== "member" && role !== "admin") {
+        log.warn(TAG, "gossip digest: malformed canvas role for knock relay");
+        continue;
+      }
+      if (!isFriend(fromNodeId) || role === "viewer") continue;
+
       store.recordKnock(knock.requesterNodeId, knock.requesterUsername, knock.message, knock.knockId);
       log.debug(
         TAG,

@@ -21,6 +21,8 @@ use haruspex::friend::sqlite::SqliteFriendStore;
 use haruspex::friend::{
     FriendDirection, FriendEdge as HxFriendEdge, FriendStatus, FriendStore as _,
 };
+use haruspex::identity::foundation::IrohTransport;
+use haruspex::identity::{legacy_friend_record_id, IrohNodeId};
 
 #[derive(Debug, Error)]
 pub enum FriendError {
@@ -32,6 +34,9 @@ pub enum FriendError {
 
     #[error("unknown status value: {0}")]
     UnknownStatus(String),
+
+    #[error("friend edge does not match Iroh node id: {0}")]
+    IrohNodeMismatch(String),
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -47,9 +52,9 @@ pub struct Friend {
 }
 
 impl Friend {
-    fn from_edge(edge: HxFriendEdge, narthex_doc_id: Option<String>) -> Self {
-        Self {
-            friend_node_id: edge.node_id,
+    fn from_edge(edge: HxFriendEdge, narthex_doc_id: Option<String>) -> Option<Self> {
+        Some(Self {
+            friend_node_id: edge.iroh_node_id?.node_id,
             status: edge.status,
             direction: Some(edge.direction),
             alias: edge.alias,
@@ -57,7 +62,7 @@ impl Friend {
             narthex_doc_id,
             created_at: edge.created_at,
             updated_at: edge.updated_at,
-        }
+        })
     }
 }
 
@@ -81,6 +86,16 @@ impl Store {
 
     fn edges(&self) -> SqliteFriendStore {
         SqliteFriendStore::new(self.haruspex_pool.clone())
+    }
+
+    async fn edge_for_node(&self, node_id: &str) -> Result<Option<HxFriendEdge>, FriendError> {
+        let edge = self.edges().get_edge(node_id).await?;
+        if let Some(edge) = &edge {
+            if edge.iroh_node_id.as_ref().map(|id| id.node_id.as_str()) != Some(node_id) {
+                return Err(FriendError::IrohNodeMismatch(node_id.to_string()));
+            }
+        }
+        Ok(edge)
     }
 
     pub async fn upsert(
@@ -108,10 +123,17 @@ impl Store {
         narthex_doc_id: Option<&str>,
     ) -> Result<Friend, FriendError> {
         let now = now_secs();
-        let existing = self.edges().get_edge(friend_node_id).await?;
+        let iroh_node_id = IrohNodeId {
+            transport: IrohTransport::Iroh,
+            node_id: friend_node_id.to_string(),
+        };
+        let record_id = legacy_friend_record_id(&iroh_node_id);
+        let existing = self.edge_for_node(friend_node_id).await?;
 
         let mut edge = HxFriendEdge::new(
-            friend_node_id,
+            record_id,
+            existing.as_ref().and_then(|edge| edge.peer_key.clone()),
+            Some(iroh_node_id),
             status,
             direction
                 .or_else(|| existing.as_ref().map(|e| e.direction))
@@ -137,11 +159,13 @@ impl Store {
     }
 
     pub async fn get(&self, friend_node_id: &str) -> Result<Option<Friend>, FriendError> {
-        let Some(edge) = self.edges().get_edge(friend_node_id).await? else {
+        let Some(edge) = self.edge_for_node(friend_node_id).await? else {
             return Ok(None);
         };
         let narthex_doc_id = self.narthex_doc_id(friend_node_id).await?;
-        Ok(Some(Friend::from_edge(edge, narthex_doc_id)))
+        Friend::from_edge(edge, narthex_doc_id)
+            .map(Some)
+            .ok_or_else(|| FriendError::IrohNodeMismatch(friend_node_id.to_string()))
     }
 
     pub async fn list(&self, only_accepted: bool) -> Result<Vec<Friend>, FriendError> {
@@ -168,7 +192,9 @@ impl Store {
     }
 
     pub async fn delete(&self, friend_node_id: &str) -> Result<(), FriendError> {
-        self.edges().remove_edge(friend_node_id).await?;
+        if self.edge_for_node(friend_node_id).await?.is_some() {
+            self.edges().remove_edge(friend_node_id).await?;
+        }
         Ok(())
     }
 
@@ -233,8 +259,11 @@ impl Store {
         let mut doc_ids: HashMap<String, String> = rows.into_iter().collect();
         Ok(edges
             .into_iter()
-            .map(|edge| {
-                let doc_id = doc_ids.remove(&edge.node_id);
+            .filter_map(|edge| {
+                let doc_id = edge
+                    .iroh_node_id
+                    .as_ref()
+                    .and_then(|id| doc_ids.remove(&id.node_id));
                 Friend::from_edge(edge, doc_id)
             })
             .collect())
@@ -252,6 +281,7 @@ fn now_secs() -> i64 {
 mod tests {
     use super::*;
     use crate::{db, userz};
+    use haruspex::identity::foundation::{peer_key_friend_record_id, KeyScheme, PeerKey};
 
     /// build a fresh pair of in-memory pools (skein's own + haruspex's own)
     /// with a peer row already touched. no longer required for an FK
@@ -323,6 +353,98 @@ mod tests {
             db::open_in_memory().await,
         );
         assert!(store.get("nope").await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn peer_key_edge_is_found_updated_and_deleted_by_iroh_node() {
+        let store = make_store_with_peer("iroh-peer").await;
+        let peer_key = PeerKey {
+            scheme: KeyScheme::Ed25519V1,
+            public_key: vec![42; 32],
+        };
+        let record_id = peer_key_friend_record_id(&peer_key).unwrap();
+        let mut edge = HxFriendEdge::new(
+            record_id.clone(),
+            Some(peer_key.clone()),
+            Some(IrohNodeId {
+                transport: IrohTransport::Iroh,
+                node_id: "iroh-peer".into(),
+            }),
+            FriendStatus::Pending,
+            FriendDirection::Outbound,
+            123,
+        );
+        edge.alias = Some("old alias".into());
+        edge.group_name = Some("old group".into());
+        store.edges().upsert_edge(edge).await.unwrap();
+
+        assert_eq!(
+            store
+                .get("iroh-peer")
+                .await
+                .unwrap()
+                .unwrap()
+                .friend_node_id,
+            "iroh-peer"
+        );
+        let updated = store
+            .upsert("iroh-peer", FriendStatus::Accepted, Some("doc"))
+            .await
+            .unwrap();
+        assert_eq!(updated.friend_node_id, "iroh-peer");
+        assert_eq!(updated.direction, Some(FriendDirection::Outbound));
+        assert_eq!(updated.alias.as_deref(), Some("old alias"));
+        assert_eq!(updated.group_name.as_deref(), Some("old group"));
+        assert_eq!(updated.narthex_doc_id.as_deref(), Some("doc"));
+        let edges = store.edges().list_edges(None).await.unwrap();
+        assert_eq!(edges.len(), 1);
+        assert_eq!(edges[0].record_id, record_id);
+        assert_eq!(edges[0].peer_key.as_ref(), Some(&peer_key));
+        assert_eq!(edges[0].created_at, 123);
+        assert_eq!(edges[0].rev, 1);
+        assert_eq!(
+            store.list(true).await.unwrap()[0].friend_node_id,
+            "iroh-peer"
+        );
+
+        store.delete("iroh-peer").await.unwrap();
+        assert!(store.edges().get_edge(&record_id).await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn key_only_edges_are_not_exposed_as_iroh_nodes() {
+        let store = make_store_with_peer("other-peer").await;
+        let peer_key = PeerKey {
+            scheme: KeyScheme::Ed25519V1,
+            public_key: vec![43; 32],
+        };
+        let record_id = peer_key_friend_record_id(&peer_key).unwrap();
+        let edge = HxFriendEdge::new(
+            record_id.clone(),
+            Some(peer_key),
+            None,
+            FriendStatus::Pending,
+            FriendDirection::Inbound,
+            123,
+        );
+        store.edges().upsert_edge(edge).await.unwrap();
+
+        assert!(store.list(false).await.unwrap().is_empty());
+        assert!(store.list_pending(None).await.unwrap().is_empty());
+        assert!(matches!(
+            store.get(&record_id).await,
+            Err(FriendError::IrohNodeMismatch(_))
+        ));
+        assert!(!store.is_friend(&record_id).await);
+        assert!(matches!(
+            store.upsert(&record_id, FriendStatus::Accepted, None).await,
+            Err(FriendError::IrohNodeMismatch(_))
+        ));
+        assert!(matches!(
+            store.delete(&record_id).await,
+            Err(FriendError::IrohNodeMismatch(_))
+        ));
+        assert!(store.edges().get_edge(&record_id).await.unwrap().is_some());
     }
 
     #[tokio::test]

@@ -14,6 +14,8 @@
 
 use std::collections::HashSet;
 
+use haruspex::acl::Role;
+use haruspex::knock::relay::{is_eligible, ResourceMembership};
 use haruspex::protocol::{
     build_gossip_digest, CoreMessage, FriendzMessage, GossipDigestPendingKnock, WireKnockScope,
 };
@@ -355,7 +357,7 @@ impl HubPeerService {
         let requester_username_owned = requester_username.to_string();
         let message_owned = message.to_string();
 
-        let recorded = tokio::task::spawn_blocking(move || {
+        let recorded = match tokio::task::spawn_blocking(move || {
             record_knock_in_canvas_doc(
                 &handle,
                 &knock_id_owned,
@@ -365,7 +367,19 @@ impl HubPeerService {
             )
         })
         .await
-        .unwrap_or(false);
+        {
+            Ok(recorded) => recorded,
+            Err(error) => {
+                tracing::warn!(
+                    peer = %from_node_id,
+                    canvas_doc_id = %canvas_doc_id,
+                    knock_id = %knock_id,
+                    error = %error,
+                    "canvas knock recording task failed"
+                );
+                return;
+            }
+        };
 
         if !recorded {
             tracing::info!(
@@ -727,7 +741,8 @@ impl HubPeerService {
         // send an invite-accept to an arbitrary target, or merge a bogus
         // knock into a doc it holds — none of which requires ever having
         // been on the canvas together, let alone being an actual friend.
-        if !self.is_friend(from_node_id).await {
+        let is_friend = self.is_friend(from_node_id).await;
+        if !is_friend {
             tracing::info!(
                 peer = %from_node_id,
                 "ignoring gossip digest from a non-friend"
@@ -859,14 +874,14 @@ impl HubPeerService {
         // merged, ordinary automerge sync carries it to every other peer
         // connected to the hub, including ones that come online later and
         // were never directly connected to the original requester. best
-        // effort per entry: silently skipped if the hub doesn't hold that
+        // effort per entry: skipped if the hub doesn't hold that
         // canvas doc at all, or if the knock's scope isn't a resource scope
         // (a canvas knock is always `WireKnockScope::Resource`).
         for knock in &pending_knocks {
             let canvas_doc_id = match &knock.scope {
                 WireKnockScope::Resource { resource_id, .. } => resource_id.clone(),
                 _ => {
-                    tracing::debug!(
+                    tracing::info!(
                         peer = %from_node_id,
                         knock_id = %knock.knock_id,
                         "gossip: relayed knock has a non-resource scope — skipping"
@@ -874,10 +889,18 @@ impl HubPeerService {
                     continue;
                 }
             };
+            if !self.canvas_doc_ids.lock().await.contains(&canvas_doc_id) {
+                tracing::info!(
+                    canvas_doc_id = %canvas_doc_id,
+                    peer = %from_node_id,
+                    "gossip: relayed knock for an untracked canvas — skipping"
+                );
+                continue;
+            }
             let handle = match self.hub_repo.find(&canvas_doc_id).await {
                 Some(h) => h,
                 None => {
-                    tracing::debug!(
+                    tracing::info!(
                         canvas_doc_id = %canvas_doc_id,
                         peer = %from_node_id,
                         "gossip: relayed knock for a canvas the hub doesn't hold — skipping"
@@ -885,21 +908,25 @@ impl HubPeerService {
                     continue;
                 }
             };
-            let knock_id = knock.knock_id.clone();
-            let requester_node_id = knock.node_id.clone();
-            let requester_username = knock.username.clone().unwrap_or_default();
-            let message = knock.message.clone();
-            let recorded = tokio::task::spawn_blocking(move || {
-                record_knock_in_canvas_doc(
-                    &handle,
-                    &knock_id,
-                    &requester_node_id,
-                    &requester_username,
-                    &message,
-                )
+            let entry = knock.clone();
+            let sender = from_node_id.to_string();
+            let recorded = match tokio::task::spawn_blocking(move || {
+                record_relayed_knock_in_canvas_doc(&handle, &sender, is_friend, &entry)
             })
             .await
-            .unwrap_or(false);
+            {
+                Ok(recorded) => recorded,
+                Err(error) => {
+                    tracing::warn!(
+                        peer = %from_node_id,
+                        canvas_doc_id = %canvas_doc_id,
+                        knock_id = %knock.knock_id,
+                        error = %error,
+                        "gossip: failed to write relayed knock into canvas doc"
+                    );
+                    false
+                }
+            };
             if recorded {
                 tracing::info!(
                     peer = %from_node_id,
@@ -1367,78 +1394,174 @@ fn record_knock_in_canvas_doc(
     requester_username: &str,
     message: &str,
 ) -> bool {
+    handle.with_document_mut(|doc| {
+        record_knock_in_doc(
+            doc,
+            knock_id,
+            requester_node_id,
+            requester_username,
+            message,
+        )
+    })
+}
+
+fn explicit_canvas_role(
+    doc: &automerge::Automerge,
+    peer_id: &str,
+) -> Result<Option<Role>, automerge::AutomergeError> {
     use automerge::ReadDoc;
 
+    fn single_value<'a>(
+        doc: &'a automerge::Automerge,
+        obj: &automerge::ObjId,
+        key: &str,
+    ) -> Result<Option<(automerge::Value<'a>, automerge::ObjId)>, automerge::AutomergeError> {
+        let mut values = doc.get_all(obj, key)?;
+        Ok((values.len() == 1).then(|| values.remove(0)))
+    }
+
+    let Some((automerge::Value::Object(automerge::ObjType::Map), acl)) =
+        single_value(doc, &automerge::ROOT, "acl")?
+    else {
+        return Ok(None);
+    };
+    let Some((automerge::Value::Object(automerge::ObjType::Map), entry)) =
+        single_value(doc, &acl, peer_id)?
+    else {
+        return Ok(None);
+    };
+    let Some((value, id)) = single_value(doc, &entry, "role")? else {
+        return Ok(None);
+    };
+    let role = match value {
+        automerge::Value::Object(automerge::ObjType::Text) => doc.text(&id)?,
+        value => match value.to_str() {
+            Some(role) => role.to_owned(),
+            None => return Ok(None),
+        },
+    };
+    Ok(Role::parse(&role))
+}
+
+fn record_relayed_knock_in_canvas_doc(
+    handle: &crate::hub_repo::DocHandle,
+    sender: &str,
+    is_friend: bool,
+    entry: &GossipDigestPendingKnock,
+) -> bool {
     handle.with_document_mut(|doc| {
-        let has_version = doc.get(automerge::ROOT, "version").ok().flatten().is_some();
-        let has_widgets = doc.get(automerge::ROOT, "widgets").ok().flatten().is_some();
-        let has_title = doc.get(automerge::ROOT, "title").ok().flatten().is_some();
-        if !has_version && !has_widgets && !has_title {
-            tracing::info!("record_knock_in_canvas_doc: doc has no content yet — not synced");
+        let role = match explicit_canvas_role(doc, sender) {
+            Ok(role) => role,
+            Err(error) => {
+                tracing::warn!(
+                    peer = %sender,
+                    canvas_doc_id = %handle.document_id(),
+                    error = %error,
+                    "gossip: failed to read sender's canvas role"
+                );
+                return false;
+            }
+        };
+        let membership = role.map(|role| ResourceMembership {
+            resource_id: handle.document_id(),
+            role,
+        });
+        if !is_eligible(entry, sender, is_friend, membership) {
+            tracing::info!(
+                peer = %sender,
+                canvas_doc_id = %handle.document_id(),
+                knock_id = %entry.knock_id,
+                "gossip: relayed knock is not authorized"
+            );
             return false;
         }
-
-        // idempotent: an entry already exists for this requester (pending,
-        // approved, or declined) — leave it untouched, this is just a retry.
-        if let Ok(Some((_, pending_obj))) = doc.get(automerge::ROOT, "pendingKnocks") {
-            if doc
-                .get(&pending_obj, requester_node_id)
-                .ok()
-                .flatten()
-                .is_some()
-            {
-                tracing::debug!(
-                    requester = %requester_node_id,
-                    "record_knock_in_canvas_doc: knock already recorded, idempotent no-op"
-                );
-                return true;
-            }
-        }
-
-        let knocked_at = time::OffsetDateTime::now_utc()
-            .format(&time::format_description::well_known::Rfc3339)
-            .unwrap_or_else(|_| "1970-01-01T00:00:00Z".to_string());
-
-        let kid = knock_id.to_string();
-        let nid = requester_node_id.to_string();
-        let uname = requester_username.to_string();
-        let msg = message.to_string();
-
-        match doc.transact::<_, _, automerge::AutomergeError>(|tx| {
-            use automerge::transaction::Transactable;
-
-            let pending_obj = match tx.get(automerge::ROOT, "pendingKnocks")? {
-                Some((_, obj_id)) => obj_id,
-                None => tx.put_object(automerge::ROOT, "pendingKnocks", automerge::ObjType::Map)?,
-            };
-
-            // re-check inside the transaction: another writer may have
-            // recorded this same knock between the read above and here.
-            if tx.get(&pending_obj, nid.as_str())?.is_some() {
-                return Ok(());
-            }
-
-            let knock_obj = tx.put_object(&pending_obj, nid.as_str(), automerge::ObjType::Map)?;
-            tx.put(&knock_obj, "knockId", kid.as_str())?;
-            tx.put(&knock_obj, "requesterNodeId", nid.as_str())?;
-            tx.put(&knock_obj, "requesterUsername", uname.as_str())?;
-            tx.put(&knock_obj, "message", msg.as_str())?;
-            tx.put(&knock_obj, "knockedAt", knocked_at.as_str())?;
-            tx.put_object(&knock_obj, "decisions", automerge::ObjType::List)?;
-
-            Ok(())
-        }) {
-            Ok(_) => true,
-            Err(e) => {
-                tracing::warn!(
-                    requester = %requester_node_id,
-                    error = ?e,
-                    "record_knock_in_canvas_doc: transact FAILED"
-                );
-                false
-            }
-        }
+        record_knock_in_doc(
+            doc,
+            &entry.knock_id,
+            &entry.node_id,
+            entry.username.as_deref().unwrap_or_default(),
+            &entry.message,
+        )
     })
+}
+
+fn record_knock_in_doc(
+    doc: &mut automerge::Automerge,
+    knock_id: &str,
+    requester_node_id: &str,
+    requester_username: &str,
+    message: &str,
+) -> bool {
+    use automerge::ReadDoc;
+
+    let has_version = doc.get(automerge::ROOT, "version").ok().flatten().is_some();
+    let has_widgets = doc.get(automerge::ROOT, "widgets").ok().flatten().is_some();
+    let has_title = doc.get(automerge::ROOT, "title").ok().flatten().is_some();
+    if !has_version && !has_widgets && !has_title {
+        tracing::info!("record_knock_in_canvas_doc: doc has no content yet — not synced");
+        return false;
+    }
+
+    // idempotent: an entry already exists for this requester (pending,
+    // approved, or declined) — leave it untouched, this is just a retry.
+    if let Ok(Some((_, pending_obj))) = doc.get(automerge::ROOT, "pendingKnocks") {
+        if doc
+            .get(&pending_obj, requester_node_id)
+            .ok()
+            .flatten()
+            .is_some()
+        {
+            tracing::debug!(
+                requester = %requester_node_id,
+                "record_knock_in_canvas_doc: knock already recorded, idempotent no-op"
+            );
+            return true;
+        }
+    }
+
+    let knocked_at = time::OffsetDateTime::now_utc()
+        .format(&time::format_description::well_known::Rfc3339)
+        .unwrap_or_else(|_| "1970-01-01T00:00:00Z".to_string());
+
+    let kid = knock_id.to_string();
+    let nid = requester_node_id.to_string();
+    let uname = requester_username.to_string();
+    let msg = message.to_string();
+
+    match doc.transact::<_, _, automerge::AutomergeError>(|tx| {
+        use automerge::transaction::Transactable;
+
+        let pending_obj = match tx.get(automerge::ROOT, "pendingKnocks")? {
+            Some((_, obj_id)) => obj_id,
+            None => tx.put_object(automerge::ROOT, "pendingKnocks", automerge::ObjType::Map)?,
+        };
+
+        // re-check inside the transaction: another writer may have
+        // recorded this same knock between the read above and here.
+        if tx.get(&pending_obj, nid.as_str())?.is_some() {
+            return Ok(());
+        }
+
+        let knock_obj = tx.put_object(&pending_obj, nid.as_str(), automerge::ObjType::Map)?;
+        tx.put(&knock_obj, "knockId", kid.as_str())?;
+        tx.put(&knock_obj, "requesterNodeId", nid.as_str())?;
+        tx.put(&knock_obj, "requesterUsername", uname.as_str())?;
+        tx.put(&knock_obj, "message", msg.as_str())?;
+        tx.put(&knock_obj, "knockedAt", knocked_at.as_str())?;
+        tx.put_object(&knock_obj, "decisions", automerge::ObjType::List)?;
+
+        Ok(())
+    }) {
+        Ok(_) => true,
+        Err(e) => {
+            tracing::warn!(
+                requester = %requester_node_id,
+                error = ?e,
+                "record_knock_in_canvas_doc: transact FAILED"
+            );
+            false
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -2232,13 +2355,18 @@ mod tests {
         assert!(!recorded, "an unsynced doc must not be written to");
     }
 
-    fn synced_canvas_bytes() -> Vec<u8> {
+    fn synced_canvas_bytes(role: Option<&str>) -> Vec<u8> {
         let mut doc = automerge::Automerge::new();
         doc.transact::<_, _, automerge::AutomergeError>(|tx| {
             use automerge::transaction::Transactable;
             tx.put(automerge::ROOT, "version", 1_i64)?;
             tx.put_object(automerge::ROOT, "widgets", automerge::ObjType::Map)?;
             tx.put(automerge::ROOT, "title", "test canvas")?;
+            if let Some(role) = role {
+                let acl = tx.put_object(automerge::ROOT, "acl", automerge::ObjType::Map)?;
+                let entry = tx.put_object(&acl, "friend-peer", automerge::ObjType::Map)?;
+                tx.put(&entry, "role", role)?;
+            }
             Ok(())
         })
         .expect("seed canvas doc");
@@ -2249,7 +2377,7 @@ mod tests {
     async fn handle_gossip_digest_relays_knocks_from_friends_only() {
         let (hub, _data_dir) = super::super::messages::test_support::make_hub(Some((
             "canvas-1",
-            synced_canvas_bytes(),
+            synced_canvas_bytes(Some("member")),
         )))
         .await;
         hub.friendz_store
@@ -2317,5 +2445,195 @@ mod tests {
         .expect("spawn_blocking should not panic");
 
         hub.shutdown().await;
+    }
+
+    fn relay_entry(canvas_id: &str, requester: &str) -> GossipDigestPendingKnock {
+        GossipDigestPendingKnock {
+            knock_id: format!("knock-{requester}"),
+            node_id: requester.to_string(),
+            username: None,
+            message: "hello".to_string(),
+            scope: WireKnockScope::Resource {
+                resource_id: canvas_id.to_string(),
+                requested_role: None,
+            },
+            knocked_at: "2026-01-01T00:00:00Z".to_string(),
+        }
+    }
+
+    async fn has_knock(hub: &HubPeerService, canvas_id: &str, requester: &str) -> bool {
+        let handle = hub.hub_repo.find(canvas_id).await.unwrap();
+        let requester = requester.to_string();
+        tokio::task::spawn_blocking(move || {
+            use automerge::ReadDoc;
+            handle.with_document(|doc| {
+                doc.get(automerge::ROOT, "pendingKnocks")
+                    .unwrap()
+                    .and_then(|(_, obj)| doc.get(obj, requester.as_str()).unwrap())
+                    .is_some()
+            })
+        })
+        .await
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn relay_gossip_checks_friend_and_each_canvas_acl() {
+        let (mut hub, data_dir) = super::super::messages::test_support::make_hub(None).await;
+        for (id, role) in [
+            ("member", Some("member")),
+            ("admin", Some("admin")),
+            ("viewer", Some("viewer")),
+            ("missing", None),
+            ("malformed", Some("bogus")),
+            ("removed", Some("removed")),
+            ("untracked", Some("admin")),
+        ] {
+            hub.hub_repo
+                .storage()
+                .save_doc(id, &synced_canvas_bytes(role))
+                .await;
+            if id != "untracked" {
+                hub.canvas_doc_ids.lock().await.insert(id.to_string());
+            }
+        }
+        hub.hub_repo = HubRepo::new(
+            "hub-node".to_string(),
+            &data_dir.path().join("skein-docs.db"),
+        )
+        .await
+        .unwrap();
+        let mut wrong_scope = relay_entry("member", "wrong-scope");
+        wrong_scope.scope = WireKnockScope::Browse;
+        let entries = vec![
+            relay_entry("member", "member-requester"),
+            relay_entry("admin", "admin-requester"),
+            relay_entry("viewer", "viewer-requester"),
+            relay_entry("missing", "missing-requester"),
+            relay_entry("malformed", "malformed-requester"),
+            relay_entry("removed", "removed-requester"),
+            relay_entry("untracked", "untracked-requester"),
+            relay_entry("member", "friend-peer"),
+            wrong_scope,
+        ];
+        for status in [
+            None,
+            Some(FriendStatus::Pending),
+            Some(FriendStatus::Blocked),
+        ] {
+            if let Some(status) = status {
+                hub.friendz_store
+                    .upsert("friend-peer", status, None)
+                    .await
+                    .unwrap();
+            }
+            hub.handle_gossip_digest(
+                "friend-peer",
+                vec![],
+                vec![],
+                entries.clone(),
+                vec![],
+                vec![],
+            )
+            .await;
+            assert!(!has_knock(&hub, "member", "member-requester").await);
+        }
+
+        hub.friendz_store
+            .upsert("friend-peer", FriendStatus::Allowed, None)
+            .await
+            .unwrap();
+        hub.handle_gossip_digest("friend-peer", vec![], vec![], entries, vec![], vec![])
+            .await;
+        assert!(has_knock(&hub, "member", "member-requester").await);
+        assert!(has_knock(&hub, "admin", "admin-requester").await);
+        for (canvas, requester) in [
+            ("viewer", "viewer-requester"),
+            ("missing", "missing-requester"),
+            ("malformed", "malformed-requester"),
+            ("removed", "removed-requester"),
+            ("untracked", "untracked-requester"),
+            ("member", "friend-peer"),
+            ("member", "wrong-scope"),
+        ] {
+            assert!(!has_knock(&hub, canvas, requester).await, "{canvas}");
+        }
+        let handle = hub.hub_repo.find("member").await.unwrap();
+        let wrong_canvas = relay_entry("admin", "different-canvas");
+        assert!(!tokio::task::spawn_blocking(move || {
+            record_relayed_knock_in_canvas_doc(&handle, "friend-peer", true, &wrong_canvas)
+        })
+        .await
+        .unwrap());
+        assert!(!has_knock(&hub, "member", "different-canvas").await);
+        hub.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn relay_gossip_rejects_failed_friend_lookup() {
+        let (mut hub, _data_dir) = super::super::messages::test_support::make_hub(Some((
+            "canvas-1",
+            synced_canvas_bytes(Some("member")),
+        )))
+        .await;
+        let pool = haruspex::testing::open_in_memory().await;
+        pool.close().await;
+        hub.friendz_store = crate::friendz::Store::new(pool, crate::db::open_in_memory().await);
+        assert!(hub.friendz_store.get("friend-peer").await.is_err());
+        hub.handle_gossip_digest(
+            "friend-peer",
+            vec![],
+            vec![],
+            vec![relay_entry("canvas-1", "requester")],
+            vec![],
+            vec![],
+        )
+        .await;
+        assert!(!has_knock(&hub, "canvas-1", "requester").await);
+        hub.shutdown().await;
+    }
+
+    #[test]
+    fn relay_acl_rejects_missing_malformed_and_conflicting_values() {
+        use automerge::transaction::Transactable;
+        let mut doc = automerge::Automerge::new();
+        assert_eq!(explicit_canvas_role(&doc, "friend-peer").unwrap(), None);
+        let acl = doc
+            .transact::<_, _, automerge::AutomergeError>(|tx| {
+                tx.put_object(automerge::ROOT, "acl", automerge::ObjType::Map)
+            })
+            .unwrap()
+            .result;
+        assert_eq!(explicit_canvas_role(&doc, "friend-peer").unwrap(), None);
+        let peer = doc
+            .transact::<_, _, automerge::AutomergeError>(|tx| {
+                let peer = tx.put_object(&acl, "friend-peer", automerge::ObjType::Map)?;
+                tx.put(&peer, "role", 7)?;
+                Ok(peer)
+            })
+            .unwrap()
+            .result;
+        assert_eq!(explicit_canvas_role(&doc, "friend-peer").unwrap(), None);
+        doc.transact::<_, _, automerge::AutomergeError>(|tx| tx.put(&peer, "role", "member"))
+            .unwrap();
+        assert_eq!(explicit_canvas_role(&doc, "other-peer").unwrap(), None);
+        let mut fork = doc.fork();
+        doc.transact::<_, _, automerge::AutomergeError>(|tx| tx.put(&peer, "role", "admin"))
+            .unwrap();
+        fork.transact::<_, _, automerge::AutomergeError>(|tx| tx.put(&peer, "role", "viewer"))
+            .unwrap();
+        doc.merge(&mut fork).unwrap();
+        assert_eq!(explicit_canvas_role(&doc, "friend-peer").unwrap(), None);
+
+        doc.transact::<_, _, automerge::AutomergeError>(|tx| {
+            let role = tx.put_object(&peer, "role", automerge::ObjType::Text)?;
+            tx.splice_text(&role, 0, 0, "admin")?;
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(
+            explicit_canvas_role(&doc, "friend-peer").unwrap(),
+            Some(Role::Admin)
+        );
     }
 }
