@@ -282,6 +282,9 @@ mod tests {
     use haruspex::record::MAX_EXTRA_BYTES;
     use serde_json::json;
 
+    const AVATAR_A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const AVATAR_B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
     async fn make_dir() -> Directory {
         Directory::new(haruspex::testing::open_in_memory().await)
     }
@@ -296,7 +299,7 @@ mod tests {
             Some("me"),
             Some("alias"),
             Some("bio"),
-            Some("avatar"),
+            Some(AVATAR_A),
             Some(0x123456),
             Some(ext.clone()),
         )
@@ -306,7 +309,7 @@ mod tests {
             "peer",
             Some("alice"),
             Some("hello"),
-            Some("av"),
+            Some(AVATAR_B),
             Some(0xabcdef),
             Some(ext.clone()),
         )
@@ -318,13 +321,13 @@ mod tests {
         assert_eq!(own.ext, Some(ext.clone()));
         assert_eq!(own.alias.as_deref(), Some("alias"));
         assert_eq!(own.bio.as_deref(), Some("bio"));
-        assert_eq!(own.avatar_blake3.as_deref(), Some("avatar"));
+        assert_eq!(own.avatar_blake3.as_deref(), Some(AVATAR_A));
         assert_eq!(own.accent_color, 0x123456);
         let peer = reread.get("peer").await.unwrap().unwrap();
         assert_eq!(peer.ext, Some(ext));
         assert_eq!(peer.display_name.as_deref(), Some("alice"));
         assert_eq!(peer.bio.as_deref(), Some("hello"));
-        assert_eq!(peer.avatar_blake3.as_deref(), Some("av"));
+        assert_eq!(peer.avatar_blake3.as_deref(), Some(AVATAR_B));
         assert_eq!(peer.accent_color, 0xabcdef);
         assert!(!peer.is_self);
     }
@@ -491,7 +494,7 @@ mod tests {
     #[tokio::test]
     async fn upsert_self_creates_row_marked_is_self() {
         let dir = make_dir().await;
-        dir.upsert_self("node-self", Some("me"), Some("hi"), Some("bk3"))
+        dir.upsert_self("node-self", Some("me"), Some("hi"), Some(AVATAR_A))
             .await
             .unwrap();
 
@@ -499,14 +502,14 @@ mod tests {
         assert!(got.is_self);
         assert_eq!(got.display_name.as_deref(), Some("me"));
         assert_eq!(got.bio.as_deref(), Some("hi"));
-        assert_eq!(got.avatar_blake3.as_deref(), Some("bk3"));
+        assert_eq!(got.avatar_blake3.as_deref(), Some(AVATAR_A));
         assert_eq!(got.first_seen_at, got.last_seen_at);
     }
 
     #[tokio::test]
     async fn upsert_self_partial_update_preserves_existing_fields() {
         let dir = make_dir().await;
-        dir.upsert_self("n", Some("name1"), Some("bio1"), Some("av1"))
+        dir.upsert_self("n", Some("name1"), Some("bio1"), Some(AVATAR_A))
             .await
             .unwrap();
         // pass None for everything except node_id; existing values must remain.
@@ -515,8 +518,113 @@ mod tests {
         let got = dir.get("n").await.unwrap().unwrap();
         assert_eq!(got.display_name.as_deref(), Some("name1"));
         assert_eq!(got.bio.as_deref(), Some("bio1"));
-        assert_eq!(got.avatar_blake3.as_deref(), Some("av1"));
+        assert_eq!(got.avatar_blake3.as_deref(), Some(AVATAR_A));
         assert!(got.is_self);
+    }
+
+    #[tokio::test]
+    async fn data_url_avatars_round_trip_and_invalid_updates_are_atomic() {
+        let dir = make_dir().await;
+        let avatar = "data:image/png;base64,aA==";
+        dir.upsert_self("self", Some("me"), None, Some(avatar))
+            .await
+            .unwrap();
+        dir.upsert_profile("peer", Some("alice"), None, Some(avatar))
+            .await
+            .unwrap();
+        assert_eq!(
+            dir.get_self()
+                .await
+                .unwrap()
+                .unwrap()
+                .avatar_blake3
+                .as_deref(),
+            Some(avatar)
+        );
+        assert_eq!(
+            dir.get("peer")
+                .await
+                .unwrap()
+                .unwrap()
+                .avatar_blake3
+                .as_deref(),
+            Some(avatar)
+        );
+        assert!(dir
+            .upsert_profile("peer", Some("changed"), None, Some("avatar"))
+            .await
+            .is_err());
+        let peer = dir.get("peer").await.unwrap().unwrap();
+        assert_eq!(peer.display_name.as_deref(), Some("alice"));
+        assert_eq!(peer.avatar_blake3.as_deref(), Some(avatar));
+    }
+
+    #[tokio::test]
+    async fn empty_avatar_clears_and_partial_updates_remain_atomic() {
+        let dir = make_dir().await;
+        let avatar = "data:image/png;base64,aA==";
+        dir.upsert_self("self", Some("me"), None, Some(avatar))
+            .await
+            .unwrap();
+        dir.upsert_self("self", None, None, Some("")).await.unwrap();
+        dir.upsert_self("self", None, Some("bio"), None)
+            .await
+            .unwrap();
+        let own = dir.get_self().await.unwrap().unwrap();
+        assert_eq!(own.avatar_blake3.as_deref(), Some(""));
+        assert_eq!(own.bio.as_deref(), Some("bio"));
+
+        dir.upsert_profile("peer", Some("alice"), None, Some(avatar))
+            .await
+            .unwrap();
+        assert!(dir
+            .upsert_profile("peer", Some("changed"), Some("bad\u{202e}"), Some(""))
+            .await
+            .is_err());
+        let peer = dir.get("peer").await.unwrap().unwrap();
+        assert_eq!(peer.display_name.as_deref(), Some("alice"));
+        assert_eq!(peer.avatar_blake3.as_deref(), Some(avatar));
+        dir.upsert_profile("peer", Some("bob"), None, Some(""))
+            .await
+            .unwrap();
+        dir.upsert_profile("peer", None, Some("bio"), None)
+            .await
+            .unwrap();
+        let peer = dir.get("peer").await.unwrap().unwrap();
+        assert_eq!(peer.display_name.as_deref(), Some("bob"));
+        assert_eq!(peer.bio.as_deref(), Some("bio"));
+        assert_eq!(peer.avatar_blake3.as_deref(), Some(""));
+
+        dir.upsert_profile("new", None, None, Some(""))
+            .await
+            .unwrap();
+        assert_eq!(
+            dir.get("new")
+                .await
+                .unwrap()
+                .unwrap()
+                .avatar_blake3
+                .as_deref(),
+            Some("")
+        );
+    }
+
+    #[tokio::test]
+    async fn legacy_avatar_values_survive_unrelated_updates() {
+        let dir = make_dir().await;
+        dir.touch("peer").await.unwrap();
+        sqlx::query("UPDATE peerz SET avatar_blake3 = ? WHERE node_id = ?")
+            .bind("legacy-invalid-avatar")
+            .bind("peer")
+            .execute(&dir.haruspex_pool)
+            .await
+            .unwrap();
+        dir.upsert_profile("peer", Some("alice"), None, None)
+            .await
+            .unwrap();
+        let peer = dir.get("peer").await.unwrap().unwrap();
+        assert_eq!(peer.display_name.as_deref(), Some("alice"));
+        assert_eq!(peer.avatar_blake3.as_deref(), Some("legacy-invalid-avatar"));
     }
 
     #[tokio::test]
@@ -546,7 +654,7 @@ mod tests {
     #[tokio::test]
     async fn upsert_profile_writes_then_merges() {
         let dir = make_dir().await;
-        dir.upsert_profile("p", Some("alice"), Some("hello"), Some("av-a"))
+        dir.upsert_profile("p", Some("alice"), Some("hello"), Some(AVATAR_A))
             .await
             .unwrap();
         let after_first = dir.get("p").await.unwrap().unwrap();
@@ -559,7 +667,7 @@ mod tests {
         let after_second = dir.get("p").await.unwrap().unwrap();
         assert_eq!(after_second.display_name.as_deref(), Some("alice2"));
         assert_eq!(after_second.bio.as_deref(), Some("hello"));
-        assert_eq!(after_second.avatar_blake3.as_deref(), Some("av-a"));
+        assert_eq!(after_second.avatar_blake3.as_deref(), Some(AVATAR_A));
         assert!(!after_second.is_self);
     }
 
@@ -649,7 +757,7 @@ mod tests {
     #[tokio::test]
     async fn mark_as_hub_sets_flag_on_existing_peer_without_touching_other_fields() {
         let dir = make_dir().await;
-        dir.upsert_profile("p", Some("alice"), Some("hello"), Some("av-a"))
+        dir.upsert_profile("p", Some("alice"), Some("hello"), Some(AVATAR_A))
             .await
             .unwrap();
         dir.mark_as_hub("p").await.unwrap();
@@ -658,7 +766,7 @@ mod tests {
         assert!(got.is_hub);
         assert_eq!(got.display_name.as_deref(), Some("alice"));
         assert_eq!(got.bio.as_deref(), Some("hello"));
-        assert_eq!(got.avatar_blake3.as_deref(), Some("av-a"));
+        assert_eq!(got.avatar_blake3.as_deref(), Some(AVATAR_A));
     }
 
     #[tokio::test]

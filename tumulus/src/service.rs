@@ -212,18 +212,11 @@ impl Service {
         let (friendz_service, friendz_events) =
             FriendzService::new(node_id_str.clone(), config.username.clone());
         friendz_service
-            .set_local_profile(LocalProfile {
-                username: config.username.clone(),
-                bio: String::new(),
-                avatar_data_url: String::new(),
-                accent_color: None,
-                profile_doc_id: None,
-                profile_updated_at: None,
-                // this router is the tauri-desktop outbound-only peer, NOT
-                // a hub (see docs/hub-and-profile-plan.md section 3.2) -
-                // never set the hub flag here, matching an ordinary browser peer.
-                is_hub: None,
-            })
+            .set_local_profile(LocalProfile::new(
+                config.username.clone(),
+                String::new(),
+                String::new(),
+            ))
             .await;
         let friendz_handler = FriendzProtocolHandler::new(Arc::new(friendz_service));
 
@@ -386,6 +379,7 @@ impl Service {
                 self.userz.touch(&from_node_id).await.ok();
                 self.handle_friendz_message(&from_node_id, *message).await?;
             }
+            _ => {}
         }
         Ok(())
     }
@@ -419,6 +413,7 @@ impl Service {
                 return Ok(());
             }
             FriendzMessage::Unsupported(_) => return Ok(()),
+            _ => return Ok(()),
         };
         match core {
             CoreMessage::Heartbeat { .. } => {

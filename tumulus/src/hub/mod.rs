@@ -278,20 +278,14 @@ impl HubPeerService {
         // `handle_friendz_event`/`handle_message` (hub/messages.rs) to act on.
         let (friendz_service, friendz_events) =
             FriendzService::new(node_id_str.clone(), effective_username.clone());
-        friendz_service
-            .set_local_profile(LocalProfile {
-                username: effective_username.clone(),
-                bio: effective_bio.clone(),
-                avatar_data_url: profile_avatar_data_url.clone(),
-                accent_color: Some(effective_accent_color),
-                profile_doc_id: None,
-                profile_updated_at: None,
-                // this router is a hub's friendz handler — always flag
-                // ourselves as a hub node (see docs/hub-and-profile-plan.md
-                // section 3.2).
-                is_hub: Some(true),
-            })
-            .await;
+        let mut local_profile = LocalProfile::new(
+            effective_username.clone(),
+            effective_bio.clone(),
+            profile_avatar_data_url.clone(),
+        );
+        local_profile.accent_color = Some(effective_accent_color);
+        local_profile.is_hub = Some(true);
+        friendz_service.set_local_profile(local_profile).await;
         let friendz = FriendzProtocolHandler::new(Arc::new(friendz_service));
 
         // iroh-blobs: serve verified blob data + accept blob-proxy requests.
@@ -579,15 +573,13 @@ impl HubPeerService {
                         is_hub: Some(true),
                         ext: None,
                     });
-                    let local_profile = LocalProfile {
-                        username: p.username.clone(),
-                        bio: p.bio.clone(),
-                        avatar_data_url: p.avatar_data_url.clone(),
-                        accent_color: Some(p.accent_color),
-                        profile_doc_id: None,
-                        profile_updated_at: None,
-                        is_hub: Some(true),
-                    };
+                    let mut local_profile = LocalProfile::new(
+                        p.username.clone(),
+                        p.bio.clone(),
+                        p.avatar_data_url.clone(),
+                    );
+                    local_profile.accent_color = Some(p.accent_color);
+                    local_profile.is_hub = Some(true);
                     (msg, local_profile)
                 };
                 // keep the service's own auto-answer profile in sync too, so a

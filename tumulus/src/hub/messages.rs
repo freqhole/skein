@@ -139,6 +139,7 @@ impl HubPeerService {
                 );
                 self.handle_message(&from_node_id, *message).await;
             }
+            _ => {}
         }
     }
 
@@ -159,6 +160,7 @@ impl HubPeerService {
                     .await;
             }
             FriendzMessage::Unsupported(_) => {}
+            _ => {}
         }
     }
 
@@ -771,6 +773,13 @@ impl HubPeerService {
                     code = %code,
                     message = %message,
                     "received protocol error message"
+                );
+            }
+            other => {
+                tracing::debug!(
+                    peer = %from_node_id,
+                    message_type = other.message_type(),
+                    "ignored unhandled core friendz message"
                 );
             }
         }

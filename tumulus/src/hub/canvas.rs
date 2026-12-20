@@ -1826,21 +1826,21 @@ fn read_canvas_for_gossip(
                     let message = read_str(doc, &knock_obj, "message");
                     let knocked_at = read_str(doc, &knock_obj, "knockedAt");
                     let knock_id = read_str(doc, &knock_obj, "knockId");
-                    pending_knocks.push(GossipDigestPendingKnock {
+                    pending_knocks.push(GossipDigestPendingKnock::new(
                         knock_id,
-                        node_id: requester_node_id,
-                        username: if requester_username.is_empty() {
+                        requester_node_id,
+                        if requester_username.is_empty() {
                             None
                         } else {
                             Some(requester_username)
                         },
                         message,
-                        scope: WireKnockScope::Resource {
+                        WireKnockScope::Resource {
                             resource_id: canvas_doc_id.clone(),
                             requested_role: None,
                         },
                         knocked_at,
-                    });
+                    ));
                 }
             }
         }
@@ -2456,17 +2456,17 @@ mod tests {
             .await
             .expect("seed friend");
 
-        let knock = GossipDigestPendingKnock {
-            knock_id: "knock-1".to_string(),
-            node_id: "requester-1".to_string(),
-            username: Some("alice".to_string()),
-            message: "let me in".to_string(),
-            scope: WireKnockScope::Resource {
+        let knock = GossipDigestPendingKnock::new(
+            "knock-1",
+            "requester-1",
+            Some("alice".to_string()),
+            "let me in",
+            WireKnockScope::Resource {
                 resource_id: "canvas-1".to_string(),
                 requested_role: Some(haruspex::acl::Role::Member),
             },
-            knocked_at: "2026-01-01T00:00:00Z".to_string(),
-        };
+            "2026-01-01T00:00:00Z",
+        );
 
         hub.handle_gossip_digest(
             "stranger-peer",
@@ -2521,17 +2521,17 @@ mod tests {
     }
 
     fn relay_entry(canvas_id: &str, requester: &str) -> GossipDigestPendingKnock {
-        GossipDigestPendingKnock {
-            knock_id: format!("knock-{requester}"),
-            node_id: requester.to_string(),
-            username: None,
-            message: "hello".to_string(),
-            scope: WireKnockScope::Resource {
+        GossipDigestPendingKnock::new(
+            format!("knock-{requester}"),
+            requester,
+            None,
+            "hello",
+            WireKnockScope::Resource {
                 resource_id: canvas_id.to_string(),
                 requested_role: None,
             },
-            knocked_at: "2026-01-01T00:00:00Z".to_string(),
-        }
+            "2026-01-01T00:00:00Z",
+        )
     }
 
     async fn has_knock(hub: &HubPeerService, canvas_id: &str, requester: &str) -> bool {
